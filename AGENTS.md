@@ -53,7 +53,9 @@ For a substantial feature, combine planning, incremental implementation, and tes
 - `application.properties` currently selects the `dev` profile and the `/api` context path.
 - Environment-specific configuration lives in `application-dev.properties` and `application-prod.properties`.
 - Refer to `.env.example` for these variables: `PORT`, `MONGODB_URI`, `MONGODB_DATABASE`, `JWT_SECRET`, `JWT_ACCESS_EXPIRATION`, and `JWT_REFRESH_EXPIRATION`.
-- Supply environment variables through the shell, IDE, or deployment environment. There is currently no configuration or dependency that automatically loads `.env`; creating that file alone does not ensure the application receives its values.
+- The `dev` profile imports an optional `.env` file from the working directory using `spring.config.import=optional:file:.env[.properties]`. Run Maven and the IDE application from the repository root to use this file.
+- Local `.env` files use Java properties syntax: `KEY=value`, without wrapping values in quotes or adding `export`. Spring reads these entries as configuration properties; it does not add them to the shell environment. Shell/IDE environment variables take precedence over the local file.
+- The `prod` profile does not import `.env`. Supply production variables through the shell, IDE, or deployment environment.
 - Do not include secrets in source code, documentation, logs, or responses. Use placeholders in configuration examples.
 - Do not broaden API access or CORS permissions just to make a test pass. When changing authentication, test both allowed and denied cases.
 
