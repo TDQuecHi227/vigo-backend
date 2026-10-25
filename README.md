@@ -70,6 +70,9 @@ SecurityConfig và CorsConfig hiện có vẫn là class rỗng.
 Ranh giới module hiện được quy định bằng tài liệu và quy ước package, chưa có
 công cụ kiểm tra kiến trúc tự động.
 
+Chưa có test thực thi ở giai đoạn bộ khung. Đã bỏ test `contextLoads()` mặc định;
+giữ cấu trúc và dependency test để bổ sung kiểm thử khi triển khai nghiệp vụ.
+
 Các file `.gitkeep` giúp Git lưu thư mục trống; có thể bỏ khi đã có source code.
 Schema `itinerary_templates`, `trip_photos` và các điểm chưa thống nhất trong
 tài liệu database cần được chốt trước khi tạo model chính thức.
