@@ -65,14 +65,35 @@ Chi tiết ranh giới module, sơ đồ luồng và quy ước dữ liệu xem
 
 ## Trạng thái
 
-Đây là bộ khung tổ chức source code. Các package mới chưa triển khai nghiệp vụ;
+Đã tạo model MongoDB theo tài liệu 14 collection; các package chưa triển khai nghiệp vụ;
 SecurityConfig và CorsConfig hiện có vẫn là class rỗng.
 Ranh giới module hiện được quy định bằng tài liệu và quy ước package, chưa có
 công cụ kiểm tra kiến trúc tự động.
 
-Chưa có test thực thi ở giai đoạn bộ khung. Đã bỏ test `contextLoads()` mặc định;
-giữ cấu trúc và dependency test để bổ sung kiểm thử khi triển khai nghiệp vụ.
+Có kiểm thử chuyển đổi model sang/từ BSON tại `ModelMongoMappingTest`, chạy bằng
+`./mvnw verify` (Windows: `.\mvnw.cmd verify`), không cần kết nối MongoDB.
 
 Các file `.gitkeep` giúp Git lưu thư mục trống; có thể bỏ khi đã có source code.
-Schema `itinerary_templates`, `trip_photos` và các điểm chưa thống nhất trong
-tài liệu database cần được chốt trước khi tạo model chính thức.
+12 collection đã có model với các field trong tài liệu. `ItineraryTemplate` và
+`TripPhoto` hiện chỉ là khung có `_id`; cần bổ sung schema trước khi triển khai
+nghiệp vụ cho hai collection này.
+
+## Quy ước model MongoDB
+
+- Model nằm trong `modules/<module>/model`; cấu trúc nhúng nằm trong `model/embedded`.
+  `TripMember` thuộc module `trip`; `Expense` và `Settlement` thuộc `finance`;
+  `Comment` và `Vote` thuộc `interaction`.
+- `ObjectId` giữ nguyên kiểu BSON; `Instant` ánh xạ sang BSON Date theo UTC.
+  Các field tiền dùng `BigDecimal` lưu thành BSON Decimal128 để giữ độ chính xác.
+  Thứ tự, mức giá và số lượt báo cáo dùng `Integer`; tọa độ, rating và ratio dùng `Double`.
+- Tài liệu chưa xác định mảng hay object cho cấu trúc nhúng. Model tạm dùng `List`
+  cho `invitations`, `itineraryDays`, `items`, `shares`, `options`, `ballots`.
+  Cần xác nhận lựa chọn này khi chốt schema.
+- `entityId`, `targetId` dùng `Object` để giữ cả `ObjectId` và `String`;
+  `openingHours` dùng `Object` cho dữ liệu linh hoạt từ nhà cung cấp.
+- Giữ `String` cho role/status/type vì chưa có danh sách enum chính thức.
+  Chưa áp đặt required, giá trị mặc định, tự sinh ID nhúng hoặc tự cập nhật timestamp.
+  Giữ nguyên `Settlement.createAt`, `confirmAt` và không thêm `TripMember.status`.
+- Đã khai báo unique index cho `users.email` và cặp
+  `places.externalPlaceId` + `provider`. Annotation chỉ mô tả index;
+  cần tạo index qua migration hoặc bật cơ chế tạo index của Spring Data khi triển khai.
