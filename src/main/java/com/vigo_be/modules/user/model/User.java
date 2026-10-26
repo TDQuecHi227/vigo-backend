@@ -3,17 +3,27 @@ package com.vigo_be.modules.user.model;
 import java.time.Instant;
 
 import lombok.Getter;
+import lombok.Builder;
+import lombok.AllArgsConstructor;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.bson.types.ObjectId;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
+import org.springframework.data.mongodb.core.mapping.Field;
 
 @Getter
 @Setter
 @NoArgsConstructor
+@AllArgsConstructor
+@Builder
 @Document(collection = "users")
+@CompoundIndex(name = "google_identity_unique", def = "{'googleIssuer': 1, 'googleSubject': 1}",
+        unique = true, partialFilter = "{'googleIssuer': {'$type': 'string'}, 'googleSubject': {'$type': 'string'}}")
 public class User {
 
     @Id
@@ -24,11 +34,16 @@ public class User {
     @Indexed(unique = true)
     private String email;
 
+    @Field(write = Field.Write.ALWAYS)
     private String passwordHash;
     private AuthProvider authProvider;
+    private String googleIssuer;
+    private String googleSubject;
     private UserStatus status;
     private SystemRole systemRole;
+    @CreatedDate
     private Instant createdAt;
+    @LastModifiedDate
     private Instant updatedAt;
 
     public enum AuthProvider {
