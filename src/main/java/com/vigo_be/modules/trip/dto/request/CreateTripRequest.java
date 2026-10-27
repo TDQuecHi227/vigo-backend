@@ -1,0 +1,40 @@
+package com.vigo_be.modules.trip.dto.request;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+@Getter
+@Setter
+@NoArgsConstructor
+public class CreateTripRequest {
+
+    @NotBlank(message = "Trip name is required")
+    private String name;
+
+    @NotBlank(message = "Destination is required")
+    private String destination;
+
+    @NotNull(message = "Start date is required")
+    private Instant startDate;
+
+    @NotNull(message = "End date is required")
+    private Instant endDate;
+
+    @DecimalMin(value = "0", message = "Estimated budget must be non-negative")
+    private BigDecimal estimatedBudget;
+
+    @JsonIgnore
+    @AssertTrue(message = "End date must be on or after start date")
+    public boolean isDateRangeValid() {
+        return startDate == null || endDate == null || !endDate.isBefore(startDate);
+    }
+}
