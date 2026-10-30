@@ -13,6 +13,5 @@ public interface TripRepository extends MongoRepository<Trip, ObjectId> {
 
     Page<Trip> findByIdIn(Collection<ObjectId> tripIds, Pageable pageable);
 
-    // The service must check the matching invitation's status and expiry before use.
-    Optional<Trip> findByInvitations_Token(String token);
+    Optional<Trip> findByInvitations_TokenHash(String tokenHash);
 }

@@ -8,6 +8,7 @@ import com.vigo_be.modules.trip.model.embedded.TripInvitation.TripInvitationType
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import com.vigo_be.modules.trip.model.embedded.TripInvitation.EmailDeliveryStatus;
 
 @Getter
 @Setter
@@ -21,4 +22,7 @@ public class TripInvitationResponse {
     private Instant expiresAt;
     private TripInvitationStatus status;
     private Instant createdAt;
+    private String createdBy;
+    private EmailDeliveryStatus emailDeliveryStatus;
+    private Instant lastSentAt;
 }
