@@ -9,6 +9,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 @Slf4j
 @RestControllerAdvice
@@ -28,5 +30,14 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> unexpected(Exception ex) {
         log.error("Request failed ({})", ex.getClass().getSimpleName());
         return ResponseEntity.internalServerError().body(ApiResponse.error("INTERNAL_ERROR", "Đã xảy ra lỗi hệ thống"));
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ApiResponse<Void>> handleResponseStatusException(ResponseStatusException ex) {
+        HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
+        String code = status != null ? status.name() : "REQUEST_ERROR";
+        String message = ex.getReason() != null ? ex.getReason() : "Đã xảy ra lỗi trong quá trình xử lý yêu cầu";
+        return ResponseEntity.status(ex.getStatusCode())
+                .body(ApiResponse.error(code, message));
     }
 }
