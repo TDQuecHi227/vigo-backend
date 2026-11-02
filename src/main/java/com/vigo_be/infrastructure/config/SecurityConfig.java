@@ -2,6 +2,7 @@ package com.vigo_be.infrastructure.config;
 
 import com.vigo_be.common.dto.ApiResponse;
 import com.vigo_be.modules.auth.security.GoogleLoginHandler;
+import com.vigo_be.modules.auth.security.GooglePopupResponse;
 import com.vigo_be.infrastructure.security.JwtAuthenticationFilter;
 import com.vigo_be.infrastructure.security.OAuthCookieRepository;
 import com.vigo_be.infrastructure.web.JsonResponseWriter;
@@ -47,8 +48,8 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http, AuthService auth, JsonResponseWriter json,
                                             @Qualifier("corsConfigurationSource") CorsConfigurationSource cors,
                                             ClientRegistrationRepository clients,
-                                            OAuthCookieRepository cookies, GoogleLoginHandler google,
-                                            @Value("${app.auth.dev-token-response:false}") boolean devTokens) throws Exception {
+                                            OAuthCookieRepository cookies, GoogleLoginHandler google, GooglePopupResponse popup,
+                                            @Value("${app.auth.google.enabled:${app.auth.dev-token-response:false}}") boolean googleEnabled) throws Exception {
         var noContext = new NullSecurityContextRepository();
         http.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .securityContext(context -> context.securityContextRepository(noContext))
@@ -59,19 +60,26 @@ public class SecurityConfig {
                 .formLogin(form -> form.disable()).httpBasic(basic -> basic.disable()).logout(logout -> logout.disable())
                 .authorizeHttpRequests(rules -> rules
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login", "/auth/refresh").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login", "/auth/refresh",
+                                "/auth/verify-email", "/auth/resend-verification", "/auth/forgot-password", "/auth/reset-password").permitAll()
                         .requestMatchers("/oauth2/**", "/login/oauth2/**")
-                        .access((authentication, context) -> new AuthorizationDecision(devTokens))
+                        .access((authentication, context) -> new AuthorizationDecision(googleEnabled))
                         .anyRequest().authenticated())
                 .exceptionHandling(errors -> errors
-                        .authenticationEntryPoint((req, res, ex) -> json.write(res, 401,
-                                ApiResponse.error("UNAUTHORIZED", "Cần đăng nhập bằng JWT")))
+                        .authenticationEntryPoint((req, res, ex) -> {
+                            String path = req.getRequestURI().substring(req.getContextPath().length());
+                            String accept = req.getHeader("Accept");
+                            if ((path.startsWith("/oauth2/") || path.startsWith("/login/oauth2/"))
+                                    && accept != null && accept.contains("text/html")) {
+                                popup.write(res, 401, ApiResponse.error("GOOGLE_LOGIN_UNAVAILABLE", "Đăng nhập Google hiện chưa được bật. Vui lòng dùng email hoặc thử lại sau."));
+                            } else json.write(res, 401, ApiResponse.error("UNAUTHORIZED", "Cần đăng nhập bằng JWT"));
+                        })
                         .accessDeniedHandler((req, res, ex) -> json.write(res, 403,
                                 ApiResponse.error("FORBIDDEN", "Không có quyền truy cập"))))
                 .addFilterBefore(new JwtAuthenticationFilter(auth, json), UsernamePasswordAuthenticationFilter.class);
 
-        // Chế độ JSON dành cho test local. Production chờ tích hợp frontend an toàn.
-        if (devTokens) {
+        // Browser callbacks hand the result to the configured frontend origin; JSON stays dev-only.
+        if (googleEnabled) {
             var resolver = new DefaultOAuth2AuthorizationRequestResolver(clients, "/oauth2/authorization");
             resolver.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
             http.oauth2Login(oauth -> oauth

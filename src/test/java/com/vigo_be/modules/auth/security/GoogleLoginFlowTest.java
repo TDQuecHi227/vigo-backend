@@ -102,6 +102,65 @@ class GoogleLoginFlowTest extends AuthWebTestSupport {
         verify(sessions, never()).insert(any());
     }
 
+    @Test
+    void browserCallbackHandsUsableTokensToTheConfiguredFrontend() throws Exception {
+        var start = startLogin();
+        var callback = mvc.perform(get("/api/login/oauth2/code/google").contextPath("/api")
+                        .param("state", start.state()).param("code", "browser-code").cookie(start.cookie())
+                        .header("Accept", "text/html,application/xhtml+xml"))
+                .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("text/html"))
+                .andExpect(header().string("Cache-Control", "no-store")).andReturn();
+        var payload = popupPayload(callback.getResponse().getContentAsString());
+        assertThat(payload.get("type").asString()).isEqualTo("vigo:auth:google");
+        assertThat(payload.at("/response/data/user/authProvider").asString()).isEqualTo("GOOGLE");
+        mvc.perform(get("/api/auth/me").contextPath("/api")
+                        .header("Authorization", "Bearer " + payload.at("/response/data/accessToken").asString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.displayName").value("Google Test User"));
+        assertThat(callback.getResponse().getHeader("Location")).isNull();
+        assertThat(callback.getRequest().getSession(false)).isNull();
+    }
+
+    @Test
+    void browserCallbackDoesNotSilentlyLinkAnExistingEmailAccount() throws Exception {
+        when(users.findByEmail("google-user@example.test")).thenReturn(Optional.of(User.builder()
+                .id(new ObjectId()).email("google-user@example.test").authProvider(User.AuthProvider.LOCAL)
+                .status(User.UserStatus.ACTIVE).build()));
+        var start = startLogin();
+        var callback = mvc.perform(get("/api/login/oauth2/code/google").contextPath("/api")
+                        .param("state", start.state()).param("code", "browser-code").cookie(start.cookie())
+                        .header("Accept", "text/html"))
+                .andExpect(status().isConflict()).andReturn();
+        assertThat(popupPayload(callback.getResponse().getContentAsString()).at("/response/code").asString())
+                .isEqualTo("ACCOUNT_LINK_REQUIRED");
+        verify(users, never()).save(any());
+        verify(sessions, never()).insert(any());
+    }
+
+    @Test
+    void returningGoogleUsersSignInWithoutCreatingAnotherAccount() throws Exception {
+        User existing = User.builder().id(new ObjectId()).displayName("Returning User")
+                .email("google-user@example.test").authProvider(User.AuthProvider.GOOGLE)
+                .status(User.UserStatus.ACTIVE).systemRole(User.SystemRole.USER).build();
+        when(users.findByGoogleIssuerAndGoogleSubject("https://accounts.google.com", "google-subject-1"))
+                .thenReturn(Optional.of(existing));
+        var start = startLogin();
+        var callback = mvc.perform(get("/api/login/oauth2/code/google").contextPath("/api")
+                        .param("state", start.state()).param("code", "browser-code").cookie(start.cookie())
+                        .header("Accept", "text/html"))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(popupPayload(callback.getResponse().getContentAsString()).at("/response/data/user/id").asString())
+                .isEqualTo(existing.getId().toHexString());
+        verify(users, never()).save(any());
+        verify(sessions).insert(any());
+    }
+
+    private static tools.jackson.databind.JsonNode popupPayload(String html) throws Exception {
+        var match = java.util.regex.Pattern.compile("id=\"vigo-google-result\" type=\"application/json\">(.*?)</script>",
+                java.util.regex.Pattern.DOTALL).matcher(html);
+        assertThat(match.find()).isTrue();
+        return JSON.readTree(match.group(1));
+    }
+
     private LoginStart startLogin() throws Exception {
         var result = mvc.perform(get("/api/oauth2/authorization/google").contextPath("/api"))
                 .andExpect(status().is3xxRedirection()).andReturn();

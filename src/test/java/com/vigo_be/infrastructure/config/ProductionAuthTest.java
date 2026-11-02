@@ -15,6 +15,13 @@ class ProductionAuthTest extends AuthWebTestSupport {
     @Autowired MockMvc mvc;
 
     @Test
+    void disabledGoogleLoginExplainsTheFailureToTheBrowserPopup() throws Exception {
+        mvc.perform(get("/api/oauth2/authorization/google").contextPath("/api").header("Accept", "text/html"))
+                .andExpect(status().isUnauthorized()).andExpect(content().contentTypeCompatibleWith("text/html"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("GOOGLE_LOGIN_UNAVAILABLE")));
+    }
+
+    @Test
     void jsonTokenLoginIsUnavailableWhenDevModeIsDisabled() throws Exception {
         var result = mvc.perform(get("/api/oauth2/authorization/google").contextPath("/api"))
                 .andExpect(status().isUnauthorized()).andReturn();

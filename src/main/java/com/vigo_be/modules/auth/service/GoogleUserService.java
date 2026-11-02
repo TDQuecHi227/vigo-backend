@@ -32,7 +32,7 @@ public class GoogleUserService {
         if (users.findByEmail(normalizedEmail).isPresent()) {
             throw linkRequired();
         }
-        User user = User.builder().email(normalizedEmail).displayName(displayName)
+        User user = User.builder().email(normalizedEmail).displayName(displayName).emailVerifiedAt(java.time.Instant.now())
                 .googleIssuer(canonicalIssuer).googleSubject(subject)
                 .authProvider(User.AuthProvider.GOOGLE).status(User.UserStatus.ACTIVE).systemRole(User.SystemRole.USER).build();
         try {

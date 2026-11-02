@@ -8,7 +8,7 @@ import com.vigo_be.infrastructure.web.JsonResponseWriter;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -20,11 +20,28 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 
 @Component
-@RequiredArgsConstructor
 public class GoogleLoginHandler implements AuthenticationSuccessHandler, AuthenticationFailureHandler {
     private final GoogleUserService googleUsers;
     private final AuthService auth;
     private final JsonResponseWriter json;
+    private final GooglePopupResponse popup;
+    private final boolean devTokens;
+
+    public GoogleLoginHandler(GoogleUserService googleUsers, AuthService auth, JsonResponseWriter json,
+            GooglePopupResponse popup, @Value("${app.auth.dev-token-response:false}") boolean devTokens) {
+        this.googleUsers = googleUsers;
+        this.auth = auth;
+        this.json = json;
+        this.popup = popup;
+        this.devTokens = devTokens;
+    }
+
+    private void write(HttpServletRequest request, HttpServletResponse response, int status, ApiResponse<?> result)
+            throws IOException {
+        String accept = request.getHeader("Accept");
+        if (devTokens && (accept == null || !accept.contains("text/html"))) json.write(response, status, result);
+        else popup.write(response, status, result);
+    }
 
     @Override
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response,
@@ -35,11 +52,11 @@ public class GoogleLoginHandler implements AuthenticationSuccessHandler, Authent
             var user = googleUsers.findOrCreate(google.getIssuer().toString(), google.getSubject(),
                     google.getEmail(), google.getFullName(), Boolean.TRUE.equals(google.getEmailVerified()));
             var tokens = auth.login(user, request.getHeader("User-Agent"));
-            json.write(response, 200, ApiResponse.ok("Đăng nhập Google thành công", tokens));
+            write(request, response, 200, ApiResponse.ok("Đăng nhập Google thành công", tokens));
         } catch (AuthException ex) {
-            json.write(response, ex.getStatus().value(), ApiResponse.error(ex.getCode(), ex.getMessage()));
+            write(request, response, ex.getStatus().value(), ApiResponse.error(ex.getCode(), ex.getMessage()));
         } catch (Exception ex) {
-            json.write(response, 503, ApiResponse.error("LOGIN_UNAVAILABLE", "Tạm thời không thể hoàn tất đăng nhập"));
+            write(request, response, 503, ApiResponse.error("LOGIN_UNAVAILABLE", "Tạm thời không thể hoàn tất đăng nhập"));
         } finally {
             // Từ request tiếp theo, client phải gửi JWT; không giữ đăng nhập OAuth trong HTTP session.
             SecurityContextHolder.clearContext();
@@ -50,6 +67,6 @@ public class GoogleLoginHandler implements AuthenticationSuccessHandler, Authent
     public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response,
                                          AuthenticationException exception) throws IOException {
         SecurityContextHolder.clearContext();
-        json.write(response, 401, ApiResponse.error("GOOGLE_LOGIN_FAILED", "Đăng nhập Google không thành công. Hãy bắt đầu lại"));
+        write(request, response, 401, ApiResponse.error("GOOGLE_LOGIN_FAILED", "Đăng nhập Google không thành công. Hãy bắt đầu lại"));
     }
 }

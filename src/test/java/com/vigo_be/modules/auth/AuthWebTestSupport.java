@@ -19,6 +19,8 @@ import java.util.UUID;
 @ActiveProfiles("test")
 public abstract class AuthWebTestSupport {
     @MockitoBean protected UserRepository users;
+    @MockitoBean protected com.vigo_be.modules.auth.repository.AccountSecurityRepository accountSecurity;
+    @MockitoBean protected com.vigo_be.infrastructure.integration.mail.AuthMailSender authMail;
     @MockitoBean protected AuthSessionRepository sessions;
     @MockitoBean protected MongoTemplate mongo;
     @MockitoBean protected MongoClient mongoClient;

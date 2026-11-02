@@ -23,7 +23,8 @@ class LocalAuthServiceTest {
     private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder(4);
     private final JwtService jwt = new JwtService(UUID.randomUUID().toString() + UUID.randomUUID(), 900_000);
     private final AuthService auth = new AuthService(users, sessions, jwt);
-    private final LocalAuthService local = new LocalAuthService(users, passwords, auth);
+    private final AccountSecurityService accountSecurity = mock(AccountSecurityService.class);
+    private final LocalAuthService local = new LocalAuthService(users, passwords, auth, accountSecurity);
     private final String password = "Vigo-test-password-123";
 
     @BeforeEach
@@ -47,6 +48,8 @@ class LocalAuthServiceTest {
         assertThat(user.getStatus()).isEqualTo(User.UserStatus.ACTIVE);
         assertThat(user.getSystemRole()).isEqualTo(User.SystemRole.USER);
         assertThat(user.getGoogleSubject()).isNull();
+        assertThat(user.getEmailVerifiedAt()).isNull();
+        verify(accountSecurity).sendRegistrationVerification(user);
         verifyNoInteractions(sessions);
     }
 
@@ -121,6 +124,7 @@ class LocalAuthServiceTest {
 
     private User localUser() {
         return User.builder().id(new ObjectId()).email("an@example.test").displayName("An")
+                .emailVerifiedAt(java.time.Instant.now())
                 .passwordHash(passwords.encode(password)).authProvider(User.AuthProvider.LOCAL)
                 .status(User.UserStatus.ACTIVE).systemRole(User.SystemRole.USER).build();
     }

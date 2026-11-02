@@ -10,10 +10,31 @@ import org.springframework.data.mongodb.core.index.MongoPersistentEntityIndexRes
 import org.springframework.data.mongodb.core.mapping.MongoMappingContext;
 
 import java.util.Set;
+import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.*;
 
 class UserMappingTest {
+    @Test
+    void emailTokensRoundTripAndLegacyCredentialsDefaultToZero() throws Exception {
+        MongoMappingContext context = mappingContext();
+        MappingMongoConverter converter = new MappingMongoConverter(NoOpDbRefResolver.INSTANCE, context);
+        converter.afterPropertiesSet();
+        Instant now = Instant.parse("2026-10-30T00:00:00Z");
+        User user = User.builder().id(new ObjectId()).emailVerifiedAt(now).credentialsVersion(2)
+                .emailVerification(new User.EmailToken("verify-hash", now.plusSeconds(86400), now))
+                .passwordReset(new User.EmailToken("reset-hash", now.plusSeconds(900), now)).build();
+        Document document = new Document();
+        converter.write(user, document);
+        assertThat(document.get("passwordReset", Document.class)).containsEntry("hash", "reset-hash")
+                .containsEntry("expiresAt", java.util.Date.from(now.plusSeconds(900)));
+        User restored = converter.read(User.class, document);
+        assertThat(restored.getPasswordReset()).isEqualTo(user.getPasswordReset());
+        assertThat(restored.getEmailVerification()).isEqualTo(user.getEmailVerification());
+        assertThat(restored.getCredentialsVersion()).isEqualTo(2);
+        assertThat(converter.read(User.class, new Document("_id", new ObjectId())).getCredentialsVersion()).isZero();
+    }
+
     @Test
     void googleUserUsesObjectIdAndTheRequestedMongoFieldNames() throws Exception {
         MongoMappingContext context = mappingContext();
