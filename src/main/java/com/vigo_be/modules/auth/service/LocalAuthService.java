@@ -9,7 +9,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -18,22 +17,25 @@ public class LocalAuthService {
     private final UserRepository users;
     private final PasswordEncoder passwords;
     private final AuthService auth;
+    private final AccountSecurityService accountSecurity;
     private final String dummyPasswordHash;
 
-    public LocalAuthService(UserRepository users, PasswordEncoder passwords, AuthService auth) {
+    public LocalAuthService(UserRepository users, PasswordEncoder passwords, AuthService auth, AccountSecurityService accountSecurity) {
         this.users = users;
         this.passwords = passwords;
         this.auth = auth;
+        this.accountSecurity = accountSecurity;
         // Vẫn chạy kiểm tra BCrypt khi email không tồn tại, tránh trả lỗi quá nhanh.
         this.dummyPasswordHash = passwords.encode(UUID.randomUUID().toString());
     }
 
     public User register(String displayName, String email, String password) {
-        validatePassword(password, true);
+        PasswordPolicy.validate(password, true);
         String normalizedEmail = normalizeEmail(email);
         if (users.findByEmail(normalizedEmail).isPresent()) {
             throw emailAlreadyUsed();
         }
+        accountSecurity.requireMailConfigured();
         User user = User.builder()
                 .displayName(displayName.trim())
                 .email(normalizedEmail)
@@ -42,16 +44,19 @@ public class LocalAuthService {
                 .status(User.UserStatus.ACTIVE)
                 .systemRole(User.SystemRole.USER)
                 .build();
+        User saved;
         try {
-            return users.save(user);
+            saved = users.save(user);
         } catch (DuplicateKeyException ex) {
             // Unique index vẫn bảo vệ email khi hai request đăng ký cùng lúc.
             throw emailAlreadyUsed();
         }
+        accountSecurity.sendRegistrationVerification(saved);
+        return saved;
     }
 
     public AuthResponse login(String email, String password, String deviceName) {
-        validatePassword(password, false);
+        PasswordPolicy.validate(password, false);
         User user = users.findByEmail(normalizeEmail(email)).orElse(null);
         boolean localAccount = user != null && user.getAuthProvider() == User.AuthProvider.LOCAL
                 && user.getPasswordHash() != null && !user.getPasswordHash().isBlank();
@@ -66,14 +71,6 @@ public class LocalAuthService {
 
     private String normalizeEmail(String email) {
         return email.trim().toLowerCase(Locale.ROOT);
-    }
-
-    private void validatePassword(String password, boolean registering) {
-        if (password == null || password.isBlank() || (registering && password.length() < 8)
-                || password.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new AuthException(HttpStatus.BAD_REQUEST, "INVALID_PASSWORD",
-                    "Mật khẩu đăng ký cần ít nhất 8 ký tự; mật khẩu không được vượt quá 72 byte UTF-8");
-        }
     }
 
     private AuthException emailAlreadyUsed() {

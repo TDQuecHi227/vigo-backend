@@ -42,3 +42,6 @@ build/
 
 # Ignore tasks folder
 /tasks/
+
+AUTH-ACCOUNT.md
+account-security.postman_collection.json
