@@ -58,8 +58,8 @@ public class TripController {
     }
 
     @DeleteMapping("/{tripId}")
-    public ResponseEntity<Void> deleteTrip(@PathVariable String tripId, Authentication authentication) {
+    public ResponseEntity<String> deleteTrip(@PathVariable String tripId, Authentication authentication) {
         tripService.deleteTrip(tripId, TripAuthentication.currentUserId(authentication));
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok("Đã xóa chuyến đi thành công");
     }
 }

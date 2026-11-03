@@ -43,7 +43,7 @@ public class TripMapper {
         return response;
     }
 
-    private TripInvitationResponse toResponse(TripInvitation invitation) {
+    public TripInvitationResponse toResponse(TripInvitation invitation) {
         TripInvitationResponse response = new TripInvitationResponse();
         response.setId(toHex(invitation.getId()));
         response.setType(invitation.getType());
@@ -52,6 +52,9 @@ public class TripMapper {
         response.setExpiresAt(invitation.getExpiresAt());
         response.setStatus(invitation.getStatus());
         response.setCreatedAt(invitation.getCreatedAt());
+        response.setCreatedBy(toHex(invitation.getCreatedBy()));
+        response.setEmailDeliveryStatus(invitation.getEmailDeliveryStatus());
+        response.setLastSentAt(invitation.getLastSentAt());
         return response;
     }
 

@@ -15,7 +15,7 @@ public class AuthMailSender {
     private final String from;
 
     public AuthMailSender(JavaMailSender mail, @Value("${app.auth.email.enabled:false}") boolean enabled,
-                          @Value("${app.auth.email.from:}") String from) {
+                          @Value("${app.mail.from:}") String from) {
         this.mail = mail;
         this.enabled = enabled;
         this.from = from;

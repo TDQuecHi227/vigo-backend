@@ -38,15 +38,15 @@ public class TripMemberController {
     }
 
     @DeleteMapping("/{memberUserId}")
-    public ResponseEntity<Void> removeMember(@PathVariable String tripId, @PathVariable String memberUserId,
+    public ResponseEntity<String> removeMember(@PathVariable String tripId, @PathVariable String memberUserId,
                                              Authentication authentication) {
         tripMemberService.removeMember(tripId, TripAuthentication.currentUserId(authentication), memberUserId);
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok("Đã xóa thành viên khỏi chuyến đi");
     }
 
     @DeleteMapping("/me")
-    public ResponseEntity<Void> leaveTrip(@PathVariable String tripId, Authentication authentication) {
+    public ResponseEntity<String> leaveTrip(@PathVariable String tripId, Authentication authentication) {
         tripMemberService.leaveTrip(tripId, TripAuthentication.currentUserId(authentication));
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok("Đã rời khỏi chuyến đi");
     }
 }
