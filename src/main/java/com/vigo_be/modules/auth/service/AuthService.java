@@ -22,7 +22,7 @@ import java.util.List;
 import org.bson.types.ObjectId;
 
 @Service
-@RequiredArgsConstructor
+@RequiredArgsConstructor // constructor injection
 public class AuthService {
     private final UserRepository users;
     private final AuthSessionRepository sessions;
@@ -36,7 +36,8 @@ public class AuthService {
         String refreshToken = newRefreshToken(sessionId);
         Instant now = Instant.now();
         AuthSession session = AuthSession.builder().id(new ObjectId(sessionId)).userId(user.getId())
-                .refreshTokenHash(hash(refreshToken)).deviceName(shortDeviceName(deviceName))
+                .refreshTokenHash(hash(refreshToken)).credentialsVersion(user.getCredentialsVersion())
+                .deviceName(shortDeviceName(deviceName))
                 .createdAt(now).lastUsedAt(now).build();
         // Ký trước khi lưu: lỗi cấu hình JWT không để lại bản ghi đăng nhập không dùng được.
         AuthResponse response = response(user, sessionId, refreshToken);
@@ -51,6 +52,7 @@ public class AuthService {
         String sessionId = refreshToken.substring(0, 24);
         AuthSession session = requireSession(sessionId);
         User user = requireUser(session.getUserId());
+        requireCurrentCredentials(user, session);
         String replacement = newRefreshToken(sessionId);
         AuthResponse response = response(user, sessionId, replacement);
         // Query Mongo phải đồng thời khớp id + hash cũ + chưa bị thu hồi.
@@ -66,7 +68,9 @@ public class AuthService {
         if (!session.getUserId().toHexString().equals(identity.userId())) {
             throw AuthException.unauthorized();
         }
-        return new AuthPrincipal(requireUser(session.getUserId()), identity.sessionId());
+        User user = requireUser(session.getUserId());
+        requireCurrentCredentials(user, session);
+        return new AuthPrincipal(user, identity.sessionId());
     }
 
     public void logout(ObjectId userId, String sessionId) {
@@ -90,6 +94,12 @@ public class AuthService {
         User user = users.findById(userId).orElseThrow(AuthException::unauthorized);
         GoogleUserService.requireActive(user);
         return user;
+    }
+
+    private void requireCurrentCredentials(User user, AuthSession session) {
+        if (user.getCredentialsVersion() != session.getCredentialsVersion()) {
+            throw AuthException.unauthorized();
+        }
     }
 
     private AuthSession requireSession(String id) {

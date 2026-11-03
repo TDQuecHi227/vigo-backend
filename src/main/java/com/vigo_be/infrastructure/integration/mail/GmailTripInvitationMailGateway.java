@@ -40,7 +40,7 @@ public class GmailTripInvitationMailGateway
 
         if (from == null || from.isBlank()) {
             throw new IllegalArgumentException(
-                    "MAIL_USERNAME is required when mail is enabled"
+                    "MAIL_FROM or MAIL_USERNAME is required when mail is enabled"
             );
         }
 

@@ -1,5 +1,8 @@
 # ViGo Backend
 
+Hướng dẫn mới về xác minh email, quên/đổi mật khẩu và cấu hình Gmail SMTP:
+[AUTH-ACCOUNT.md](AUTH-ACCOUNT.md).
+
 Backend Java Spring Boot cho nền tảng lập kế hoạch chuyến đi cộng tác ViGo.
 Kiến trúc: **Client–Server + Layered Architecture + Modular Monolith**.
 

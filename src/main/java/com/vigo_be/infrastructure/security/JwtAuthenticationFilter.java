@@ -28,7 +28,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
         return path.startsWith("/oauth2/") || path.startsWith("/login/oauth2/")
-                || path.equals("/auth/refresh") || path.equals("/auth/register") || path.equals("/auth/login");
+                || path.equals("/auth/refresh") || path.equals("/auth/register") || path.equals("/auth/login")
+                || path.equals("/auth/verify-email") || path.equals("/auth/resend-verification")
+                || path.equals("/auth/forgot-password") || path.equals("/auth/reset-password");
     }
 
     @Override

@@ -26,6 +26,7 @@ public class AuthSession {
     @Indexed
     private ObjectId userId;
     private String refreshTokenHash;
+    private long credentialsVersion;
     private String deviceName;
     private Instant lastUsedAt;
     // Null cho đăng nhập duy trì đến khi thu hồi, theo chính sách auth hiện tại.
