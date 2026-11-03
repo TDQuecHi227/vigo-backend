@@ -36,6 +36,11 @@ public class User {
 
     @Field(write = Field.Write.ALWAYS)
     private String passwordHash;
+    private Instant emailVerifiedAt;
+    // Tăng khi đổi mật khẩu để vô hiệu hóa cả phiên được tạo đồng thời.
+    private long credentialsVersion;
+    private EmailToken emailVerification;
+    private EmailToken passwordReset;
     private AuthProvider authProvider;
     private String googleIssuer;
     private String googleSubject;
@@ -50,6 +55,8 @@ public class User {
         LOCAL,
         GOOGLE
     }
+
+    public record EmailToken(String hash, Instant expiresAt, Instant sentAt) { }
 
     public enum UserStatus {
         ACTIVE,

@@ -30,7 +30,7 @@ public class AuthController {
     public ResponseEntity<ApiResponse<AuthResponse.UserInfo>> register(@Valid @RequestBody RegisterRequest request) {
         var user = localAuth.register(request.displayName(), request.email(), request.password());
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.ok("Đăng ký thành công", AuthResponse.UserInfo.from(user)));
+                .body(ApiResponse.ok("Đăng ký thành công. Bạn có thể đăng nhập ngay", AuthResponse.UserInfo.from(user)));
     }
 
     @PostMapping("/login")
