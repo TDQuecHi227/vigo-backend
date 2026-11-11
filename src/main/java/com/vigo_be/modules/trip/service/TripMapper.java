@@ -28,6 +28,7 @@ public class TripMapper {
         response.setEndDate(trip.getEndDate());
         response.setEstimatedBudget(trip.getEstimatedBudget());
         response.setUpdatedAt(trip.getUpdatedAt());
+        response.setCollaborationVersion(trip.getCollaborationVersion() == null ? 0L : trip.getCollaborationVersion());  
         response.setInvitations(includeInvitations ? map(trip.getInvitations(), this::toResponse) : List.of());
         response.setItineraryDays(map(trip.getItineraryDays(), this::toResponse));
         return response;
@@ -66,7 +67,7 @@ public class TripMapper {
         return response;
     }
 
-    private ItineraryItemResponse toResponse(ItineraryItem item) {
+    public ItineraryItemResponse toResponse(ItineraryItem item) {
         ItineraryItemResponse response = new ItineraryItemResponse();
         response.setId(toHex(item.getId()));
         response.setTitle(item.getTitle());
@@ -75,6 +76,7 @@ public class TripMapper {
         response.setEndTime(item.getEndTime());
         response.setNote(item.getNote());
         response.setPlaceId(toHex(item.getPlaceId()));
+        response.setVersion(item.getVersion());
         response.setUpdatedAt(item.getUpdatedAt());
         return response;
     }

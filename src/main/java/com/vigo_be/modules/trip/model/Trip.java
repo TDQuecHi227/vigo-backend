@@ -34,5 +34,6 @@ public class Trip {
 
     private List<TripInvitation> invitations;
     private List<ItineraryDay> itineraryDays;
+    private Long collaborationVersion;
     private Instant updatedAt;
 }

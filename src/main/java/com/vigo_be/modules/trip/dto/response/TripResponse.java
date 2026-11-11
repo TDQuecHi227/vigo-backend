@@ -21,5 +21,6 @@ public class TripResponse {
     private BigDecimal estimatedBudget;
     private List<TripInvitationResponse> invitations;
     private List<ItineraryDayResponse> itineraryDays;
+    private Long collaborationVersion;
     private Instant updatedAt;
 }

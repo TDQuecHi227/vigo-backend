@@ -25,7 +25,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.server.ResponseStatusException;
-
+import com.vigo_be.modules.itinerary.service.ItinerarySchedule;
+import java.util.Objects;
+import com.vigo_be.modules.trip.repository.TripItineraryWriteRepository;
+import com.vigo_be.modules.itinerary.exception.ItineraryConflictException;
 @Service
 @Validated
 @RequiredArgsConstructor
@@ -35,6 +38,8 @@ public class TripService {
     private final TripMemberRepository tripMemberRepository;
     private final TripMemberService tripMemberService;
     private final TripMapper tripMapper;
+    private final ItinerarySchedule itinerarySchedule;
+    private final TripItineraryWriteRepository itineraryWriteRepository;
 
     @Transactional(transactionManager = "mongoTransactionManager")
     public TripResponse createTrip(String currentUserId, @NotNull @Valid CreateTripRequest request) {
@@ -49,7 +54,10 @@ public class TripService {
         trip.setEndDate(request.getEndDate());
         trip.setEstimatedBudget(request.getEstimatedBudget());
         trip.setInvitations(new ArrayList<>());
-        trip.setItineraryDays(new ArrayList<>());
+        trip.setItineraryDays(itinerarySchedule.createDays(
+                request.getStartDate(),
+                request.getEndDate()));
+        trip.setCollaborationVersion(0L);
         trip.setUpdatedAt(now);
         Trip savedTrip = tripRepository.save(trip);
 
@@ -84,33 +92,105 @@ public class TripService {
     }
 
     @Transactional(transactionManager = "mongoTransactionManager")
-    public TripResponse updateTrip(String tripId, String currentUserId,
-                                   @NotNull @Valid UpdateTripRequest request) {
+    public TripResponse updateTrip(
+            String tripId,
+            String currentUserId,
+            @NotNull @Valid UpdateTripRequest request
+    ) {
         ObjectId id = TripIds.parse(tripId, "Trip ID");
         ObjectId userId = TripIds.parse(currentUserId, "User ID");
-        Trip trip = findTrip(id);
+
         tripMemberService.requireOrganizer(id, userId);
 
-        Instant startDate = request.getStartDate() != null ? request.getStartDate() : trip.getStartDate();
-        Instant endDate = request.getEndDate() != null ? request.getEndDate() : trip.getEndDate();
-        if (startDate != null && endDate != null && endDate.isBefore(startDate)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "End date must be on or after start date");
+        Trip trip = findTrip(id);
+        Long expectedVersion = trip.getCollaborationVersion();
+        Long currentVersion = expectedVersion == null
+                ? 0L
+                : expectedVersion;
+
+        if (!Objects.equals(
+                request.getExpectedCollaborationVersion(),
+                currentVersion
+        )) {
+            throw new ItineraryConflictException(
+                    "VERSION_CONFLICT",
+                    "Chuyến đi đã thay đổi. Vui lòng tải lại."
+            );
+        }
+
+        Instant startDate = request.getStartDate() != null
+                ? request.getStartDate()
+                : trip.getStartDate();
+
+        Instant endDate = request.getEndDate() != null
+                ? request.getEndDate()
+                : trip.getEndDate();
+
+        if (startDate == null || endDate == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Ngày đi và ngày về là bắt buộc"
+            );
+        }
+
+        if (endDate.isBefore(startDate)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Ngày về phải bằng hoặc sau ngày đi"
+            );
+        }
+
+        boolean datesChanged =
+                !Objects.equals(startDate, trip.getStartDate())
+                || !Objects.equals(endDate, trip.getEndDate());
+
+        if (datesChanged) {
+            trip.setItineraryDays(
+                    itinerarySchedule.rebaseDays(
+                            trip.getItineraryDays(),
+                            startDate,
+                            endDate
+                    )
+            );
         }
 
         if (request.getName() != null) {
             trip.setName(request.getName().strip());
         }
+
         if (request.getDestination() != null) {
             trip.setDestination(request.getDestination().strip());
         }
-        trip.setStartDate(startDate);
-        trip.setEndDate(endDate);
+
         if (request.getEstimatedBudget() != null) {
             trip.setEstimatedBudget(request.getEstimatedBudget());
         }
-        trip.setUpdatedAt(Instant.now());
-        return tripMapper.toResponse(tripRepository.save(trip), true);
+
+        trip.setStartDate(startDate);
+        trip.setEndDate(endDate);
+
+        Instant now = Instant.now();
+
+        boolean saved = itineraryWriteRepository.saveTripDetails(
+                trip,
+                expectedVersion,
+                now
+        );
+
+        if (!saved) {
+            throw new ItineraryConflictException(
+                    "VERSION_CONFLICT",
+                    "Chuyến đi đã thay đổi. Vui lòng tải lại."
+            );
+        }
+
+        // Đồng bộ object trong bộ nhớ với dữ liệu vừa lưu.
+        trip.setCollaborationVersion(
+                expectedVersion == null ? 1L : expectedVersion + 1
+        );
+        trip.setUpdatedAt(now);
+
+        return tripMapper.toResponse(trip, true);
     }
 
     @Transactional(transactionManager = "mongoTransactionManager")
