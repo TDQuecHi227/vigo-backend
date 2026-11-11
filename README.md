@@ -6,6 +6,10 @@ Hướng dẫn mới về xác minh email, quên/đổi mật khẩu và cấu h
 Backend Java Spring Boot cho nền tảng lập kế hoạch chuyến đi cộng tác ViGo.
 Kiến trúc: **Client–Server + Layered Architecture + Modular Monolith**.
 
+Module Place dùng Geoapify để tìm điểm đến/địa điểm và resolve ID nội bộ.
+Bật bằng `GEOAPIFY_ENABLED=true` và cấu hình `GEOAPIFY_API_KEY` trong môi trường chạy;
+tham khảo [.env.example](.env.example).
+
 ## Cấu trúc
 
 ```text
