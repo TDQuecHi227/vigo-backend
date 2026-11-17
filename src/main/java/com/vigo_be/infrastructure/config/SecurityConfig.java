@@ -1,6 +1,7 @@
 package com.vigo_be.infrastructure.config;
 
 import com.vigo_be.common.dto.ApiResponse;
+import com.vigo_be.infrastructure.sse.SseDispatchAuthorization;
 import com.vigo_be.modules.auth.security.GoogleLoginHandler;
 import com.vigo_be.modules.auth.security.GooglePopupResponse;
 import com.vigo_be.infrastructure.security.JwtAuthenticationFilter;
@@ -59,6 +60,7 @@ public class SecurityConfig {
                 .cors(config -> config.configurationSource(cors))
                 .formLogin(form -> form.disable()).httpBasic(basic -> basic.disable()).logout(logout -> logout.disable())
                 .authorizeHttpRequests(rules -> rules
+                        .requestMatchers(SseDispatchAuthorization::isAuthorizedAsyncDispatch).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login", "/auth/refresh",
                                 "/auth/verify-email", "/auth/resend-verification", "/auth/forgot-password", "/auth/reset-password").permitAll()

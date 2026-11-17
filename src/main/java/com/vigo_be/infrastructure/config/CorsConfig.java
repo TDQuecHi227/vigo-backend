@@ -16,8 +16,9 @@ public class CorsConfig {
     CorsConfigurationSource corsConfigurationSource(@Value("${app.auth.allowed-origins}") String origins) {
         CorsConfiguration cors = new CorsConfiguration();
         cors.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList());
-        cors.setAllowedMethods(List.of("GET", "POST", "DELETE", "OPTIONS"));
-        cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"));
+        cors.setExposedHeaders(List.of("Location"));
         // API hiện dùng Bearer/body, chưa dùng cookie refresh của frontend.
         cors.setAllowCredentials(false);
         cors.setMaxAge(3600L);

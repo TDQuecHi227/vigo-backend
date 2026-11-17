@@ -21,6 +21,8 @@ public class Comment {
     private ObjectId tripId;
     private ObjectId itemId;
     private ObjectId memberId;
+    // Bản ghi cũ không có version cần được kiểm tra/migration trước khi sửa.
+    private Long version;
     private String content;
     private Instant createdAt;
     private Instant updatedAt;

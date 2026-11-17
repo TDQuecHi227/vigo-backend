@@ -1,5 +1,10 @@
 package com.vigo_be.modules.itinerary.service;
 
+import com.vigo_be.modules.interaction.service.contract.TripCollaborationGuard;
+import com.vigo_be.infrastructure.sse.TripEventPublisher;
+import com.vigo_be.infrastructure.sse.TripEvent;
+import java.util.UUID;
+
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -41,6 +46,8 @@ public class ItineraryService {
     private final TripMapper tripMapper;
     private final ItinerarySchedule itinerarySchedule;
     private final TripItineraryWriteRepository itineraryWriteRepository;
+    private final TripCollaborationGuard collaborationGuard;
+    private final TripEventPublisher events;
 
     public ItineraryResponse getItinerary(
             String tripId,
@@ -90,6 +97,9 @@ public class ItineraryService {
         ObjectId parsedTripId = parseId(tripId);
         ObjectId parsedDayId = parseId(dayId);
         ObjectId actorId = parseId(currentUserId);
+
+        requireWritableMember(parsedTripId, actorId);
+        collaborationGuard.acquire(parsedTripId);
 
         // Organizer và Member được thêm hoạt động.
         TripMember membership = tripMemberService.requireMember(
@@ -183,6 +193,7 @@ public class ItineraryService {
             );
         }
 
+        publishItemEvent(trip, day, item, TripEvent.Action.ITEM_CREATED);
         return tripMapper.toResponse(item);
     }
     @Transactional(transactionManager = "mongoTransactionManager")
@@ -195,6 +206,9 @@ public class ItineraryService {
         ObjectId parsedTripId = parseId(tripId);
         ObjectId parsedItemId = parseId(itemId);
         ObjectId actorId = parseId(currentUserId);
+
+        requireWritableMember(parsedTripId, actorId);
+        collaborationGuard.acquire(parsedTripId);
 
         TripMember membership = tripMemberService.requireMember(
                 parsedTripId,
@@ -297,7 +311,24 @@ public class ItineraryService {
             );
         }
 
+        publishItemEvent(trip, day, item, TripEvent.Action.ITEM_UPDATED);
         return tripMapper.toResponse(item);
+    }
+
+    private void requireWritableMember(ObjectId tripId, ObjectId actorId) {
+        TripMember member = tripMemberService.requireMember(tripId, actorId);
+        if (member.getRole() != TripMember.TripRole.ORGANIZER && member.getRole() != TripMember.TripRole.MEMBER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn chỉ có quyền xem lịch trình");
+        }
+    }
+
+    private void publishItemEvent(Trip trip, ItineraryDay day, ItineraryItem item,
+                                 TripEvent.Action action) {
+        events.publishAfterCommit(new TripEvent(
+                UUID.randomUUID().toString(), TripEvent.EventType.ITINERARY_UPDATED,
+                trip.getId().toHexString(), item.getId().toHexString(), item.getId().toHexString(), action,
+                item.getVersion(), Instant.now(), List.of(day.getId().toHexString()),
+                List.of(item.getId().toHexString()), List.of()));
     }
     private ObjectId parseId(String value) {
         if (value == null || !ObjectId.isValid(value)) {

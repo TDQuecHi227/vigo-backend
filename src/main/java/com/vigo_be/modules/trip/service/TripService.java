@@ -1,5 +1,12 @@
 package com.vigo_be.modules.trip.service;
 
+import com.vigo_be.modules.interaction.service.contract.TripCollaborationGuard;
+import com.vigo_be.modules.interaction.service.contract.InteractionCleanup;
+import com.vigo_be.infrastructure.sse.TripEventPublisher;
+import com.vigo_be.infrastructure.sse.TripEvent;
+import java.util.UUID;
+import java.util.List;
+
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Map;
@@ -40,6 +47,9 @@ public class TripService {
     private final TripMapper tripMapper;
     private final ItinerarySchedule itinerarySchedule;
     private final TripItineraryWriteRepository itineraryWriteRepository;
+    private final TripCollaborationGuard collaborationGuard;
+    private final InteractionCleanup interactionCleanup;
+    private final TripEventPublisher events;
 
     @Transactional(transactionManager = "mongoTransactionManager")
     public TripResponse createTrip(String currentUserId, @NotNull @Valid CreateTripRequest request) {
@@ -118,6 +128,12 @@ public class TripService {
             );
         }
 
+        // Kiểm tra version client trước khi guard tăng counter; sau đó lấy lại snapshot vừa được khóa ghi.
+        collaborationGuard.acquire(id);
+        tripMemberService.requireOrganizer(id, userId);
+        trip = findTrip(id);
+        expectedVersion = trip.getCollaborationVersion();
+
         Instant startDate = request.getStartDate() != null
                 ? request.getStartDate()
                 : trip.getStartDate();
@@ -190,6 +206,15 @@ public class TripService {
         );
         trip.setUpdatedAt(now);
 
+        if (datesChanged) {
+            events.publishAfterCommit(new TripEvent(
+                    UUID.randomUUID().toString(), TripEvent.EventType.ITINERARY_UPDATED,
+                    id.toHexString(), id.toHexString(), null, TripEvent.Action.DATES_CHANGED,
+                    trip.getCollaborationVersion(), now,
+                    trip.getItineraryDays().stream().map(day -> day.getId().toHexString()).toList(),
+                    List.of(), List.of()));
+        }
+
         return tripMapper.toResponse(trip, true);
     }
 
@@ -199,6 +224,9 @@ public class TripService {
         ObjectId userId = TripIds.parse(currentUserId, "User ID");
         Trip trip = findTrip(id);
         tripMemberService.requireOrganizer(id, userId);
+        collaborationGuard.acquire(id);
+        tripMemberService.requireOrganizer(id, userId);
+        interactionCleanup.deleteForTrip(id);
         tripMemberRepository.deleteByTripId(id);
         tripRepository.delete(trip);
     }

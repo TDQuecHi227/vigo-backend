@@ -45,3 +45,5 @@ build/
 
 AUTH-ACCOUNT.md
 account-security.postman_collection.json
+
+/src/test/
