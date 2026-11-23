@@ -35,8 +35,12 @@ public class TripItineraryWriteRepository {
                         .set("collaborationVersion", nextVersion)
                         .set("updatedAt", now);
 
-                return mongo.updateFirst(query, update, Trip.class)
-                        .getMatchedCount() == 1;
+                boolean saved = mongo.updateFirst(query, update, Trip.class).getMatchedCount() == 1;
+                if (saved) {
+                        trip.setCollaborationVersion(nextVersion);
+                        trip.setUpdatedAt(now);
+                }
+                return saved;
         }
         public boolean saveTripDetails(
                 Trip trip,
@@ -62,7 +66,11 @@ public class TripItineraryWriteRepository {
                         .set("collaborationVersion", nextVersion)
                         .set("updatedAt", now);
 
-                return mongo.updateFirst(query, update, Trip.class)
-                        .getMatchedCount() == 1;
+                boolean saved = mongo.updateFirst(query, update, Trip.class).getMatchedCount() == 1;
+                if (saved) {
+                        trip.setCollaborationVersion(nextVersion);
+                        trip.setUpdatedAt(now);
+                }
+                return saved;
         }
 }
