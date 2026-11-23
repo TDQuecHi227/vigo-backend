@@ -4,6 +4,9 @@ import java.net.URI;
 
 import com.vigo_be.modules.trip.dto.request.CreateTripRequest;
 import com.vigo_be.modules.trip.dto.request.UpdateTripRequest;
+import com.vigo_be.modules.trip.dto.request.TripDateRangePreviewRequest;
+import com.vigo_be.modules.trip.dto.response.TripDateRangePreviewResponse;
+import com.vigo_be.modules.trip.dto.request.ApplyTripDateRangeRequest;
 import com.vigo_be.modules.trip.dto.response.TripResponse;
 import com.vigo_be.modules.trip.service.TripService;
 import jakarta.validation.Valid;
@@ -61,5 +64,31 @@ public class TripController {
     public ResponseEntity<String> deleteTrip(@PathVariable String tripId, Authentication authentication) {
         tripService.deleteTrip(tripId, TripAuthentication.currentUserId(authentication));
         return ResponseEntity.ok("Đã xóa chuyến đi thành công");
+    }
+
+    @PostMapping("/{tripId}/date-range/preview")
+    public TripDateRangePreviewResponse previewDateRange(
+            @PathVariable String tripId,
+            Authentication authentication,
+            @Valid @RequestBody TripDateRangePreviewRequest request
+    ) {
+        return tripService.previewDateRange(
+                tripId,
+                TripAuthentication.currentUserId(authentication),
+                request
+        );
+    }
+
+    @PatchMapping("/{tripId}/date-range")
+    public TripResponse applyDateRange(
+            @PathVariable String tripId,
+            Authentication authentication,
+            @Valid @RequestBody ApplyTripDateRangeRequest request
+    ) {
+        return tripService.applyDateRange(
+                tripId,
+                TripAuthentication.currentUserId(authentication),
+                request
+        );
     }
 }

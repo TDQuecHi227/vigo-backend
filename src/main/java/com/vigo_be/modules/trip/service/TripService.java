@@ -33,6 +33,16 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.server.ResponseStatusException;
 import com.vigo_be.modules.itinerary.service.ItinerarySchedule;
+import com.vigo_be.modules.itinerary.service.ItineraryPreviewTokenService;
+import com.vigo_be.modules.trip.dto.request.TripDateRangePreviewRequest;
+import com.vigo_be.modules.trip.dto.response.TripDateRangePreviewResponse;
+import com.vigo_be.modules.trip.dto.request.ApplyTripDateRangeRequest;
+import com.vigo_be.modules.interaction.service.contract.InteractionCleanupPreview;
+import com.vigo_be.modules.trip.model.embedded.ItineraryDay;
+import com.vigo_be.modules.trip.model.embedded.ItineraryItem;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Objects;
 import com.vigo_be.modules.trip.repository.TripItineraryWriteRepository;
 import com.vigo_be.modules.itinerary.exception.ItineraryConflictException;
@@ -40,6 +50,8 @@ import com.vigo_be.modules.itinerary.exception.ItineraryConflictException;
 @Validated
 @RequiredArgsConstructor
 public class TripService {
+
+    private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final TripRepository tripRepository;
     private final TripMemberRepository tripMemberRepository;
@@ -50,6 +62,7 @@ public class TripService {
     private final TripCollaborationGuard collaborationGuard;
     private final InteractionCleanup interactionCleanup;
     private final TripEventPublisher events;
+    private final ItineraryPreviewTokenService previewTokenService;
 
     @Transactional(transactionManager = "mongoTransactionManager")
     public TripResponse createTrip(String currentUserId, @NotNull @Valid CreateTripRequest request) {
@@ -229,6 +242,269 @@ public class TripService {
         interactionCleanup.deleteForTrip(id);
         tripMemberRepository.deleteByTripId(id);
         tripRepository.delete(trip);
+    }
+
+    public TripDateRangePreviewResponse previewDateRange(
+            String tripId,
+            String currentUserId,
+            @NotNull @Valid TripDateRangePreviewRequest request
+    ) {
+        ObjectId id = TripIds.parse(tripId, "Trip ID");
+        ObjectId userId = TripIds.parse(currentUserId, "User ID");
+
+        tripMemberService.requireOrganizer(id, userId);
+
+        Instant newStartDate = request.getStartDate();
+        Instant newEndDate = request.getEndDate();
+
+        if (newStartDate == null || newEndDate == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ngày bắt đầu và ngày kết thúc là bắt buộc");
+        }
+        if (newEndDate.isBefore(newStartDate)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ngày kết thúc phải bằng hoặc sau ngày bắt đầu");
+        }
+
+        Trip trip = findTrip(id);
+        List<ItineraryDay> existingDays = trip.getItineraryDays() == null ? List.of() : trip.getItineraryDays();
+        List<ItineraryDay> newDays = itinerarySchedule.createDays(newStartDate, newEndDate);
+
+        int oldDaysCount = existingDays.size();
+        int newDaysCount = newDays.size();
+        int minDays = Math.min(oldDaysCount, newDaysCount);
+
+        List<TripDateRangePreviewResponse.DayMapping> mappings = new ArrayList<>();
+        List<String> removedDayIds = new ArrayList<>();
+        List<String> removedItemIds = new ArrayList<>();
+        List<ObjectId> removedItemObjectIds = new ArrayList<>();
+
+        for (int i = 0; i < minDays; i++) {
+            ItineraryDay oldDay = existingDays.get(i);
+            ItineraryDay newDay = newDays.get(i);
+            LocalDate oldDate = oldDay.getDate().atZone(ZONE).toLocalDate();
+            LocalDate newDate = newDay.getDate().atZone(ZONE).toLocalDate();
+            mappings.add(new TripDateRangePreviewResponse.DayMapping(
+                    oldDay.getId() == null ? null : oldDay.getId().toHexString(),
+                    i + 1,
+                    oldDate,
+                    i + 1,
+                    newDate
+            ));
+        }
+
+        if (newDaysCount < oldDaysCount) {
+            for (int i = newDaysCount; i < oldDaysCount; i++) {
+                ItineraryDay removedDay = existingDays.get(i);
+                if (removedDay.getId() != null) {
+                    removedDayIds.add(removedDay.getId().toHexString());
+                }
+                if (removedDay.getItems() != null) {
+                    for (ItineraryItem item : removedDay.getItems()) {
+                        if (item.getId() != null) {
+                            removedItemIds.add(item.getId().toHexString());
+                            removedItemObjectIds.add(item.getId());
+                        }
+                    }
+                }
+            }
+        }
+
+        InteractionCleanupPreview cleanupPreview =
+                interactionCleanup.previewForItems(id, removedItemObjectIds);
+        long voteCount = cleanupPreview.getVoteCount();
+        long commentCount = cleanupPreview.getCommentCount();
+        boolean requiresDeletionConfirmation = !removedItemIds.isEmpty() || !removedDayIds.isEmpty();
+
+        List<ItineraryDay> tempRetainedDays = new ArrayList<>();
+        for (int i = 0; i < minDays; i++) {
+            ItineraryDay oldDay = existingDays.get(i);
+            ItineraryDay tempDay = new ItineraryDay();
+            tempDay.setId(oldDay.getId());
+            tempDay.setDate(newDays.get(i).getDate());
+            tempDay.setItems(oldDay.getItems() == null ? List.of() : oldDay.getItems());
+            tempRetainedDays.add(tempDay);
+        }
+
+        for (ItineraryDay day : tempRetainedDays) {
+            if (day.getItems() == null) continue;
+            for (ItineraryItem item : day.getItems()) {
+                ItinerarySchedule.TimeRange range = itinerarySchedule.resolveTimeRange(
+                        day.getDate(),
+                        newEndDate,
+                        item.getStartTime(),
+                        item.getEndTime()
+                );
+                itinerarySchedule.validateNoOverlap(
+                        tempRetainedDays,
+                        newEndDate,
+                        range,
+                        item.getId()
+                );
+            }
+        }
+
+        long collaborationVersion = trip.getCollaborationVersion() == null ? 0L : trip.getCollaborationVersion();
+        Instant expiresAt = Instant.now().plus(Duration.ofMinutes(5));
+
+        String previewToken = previewTokenService.generateDateRangeToken(
+                userId.toHexString(),
+                id.toHexString(),
+                newStartDate,
+                newEndDate,
+                collaborationVersion,
+                removedDayIds,
+                removedItemIds,
+                voteCount,
+                commentCount,
+                expiresAt
+        );
+
+        return new TripDateRangePreviewResponse(
+                trip.getStartDate(),
+                trip.getEndDate(),
+                newStartDate,
+                newEndDate,
+                mappings,
+                removedDayIds,
+                removedItemIds,
+                voteCount,
+                commentCount,
+                requiresDeletionConfirmation,
+                collaborationVersion,
+                previewToken,
+                expiresAt
+        );
+    }
+
+    @Transactional(transactionManager = "mongoTransactionManager")
+    public TripResponse applyDateRange(
+            String tripId,
+            String currentUserId,
+            @NotNull @Valid ApplyTripDateRangeRequest request
+    ) {
+        ObjectId id = TripIds.parse(tripId, "Trip ID");
+        ObjectId userId = TripIds.parse(currentUserId, "User ID");
+
+        tripMemberService.requireOrganizer(id, userId);
+
+        ItineraryPreviewTokenService.DateRangeClaims claims =
+                previewTokenService.parseAndVerifyDateRangeToken(request.getPreviewToken());
+
+        if (!claims.actorId().equals(userId.toHexString())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Token xác nhận không thuộc về người dùng hiện tại"
+            );
+        }
+
+        if (!claims.tripId().equals(id.toHexString())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Token xác nhận không khớp với chuyến đi"
+            );
+        }
+
+        collaborationGuard.acquire(id);
+        tripMemberService.requireOrganizer(id, userId);
+
+        Trip trip = findTrip(id);
+
+        long expectedCollaborationVersion = claims.collaborationVersion() + 1;
+        if (trip.getCollaborationVersion() == null
+                || trip.getCollaborationVersion() != expectedCollaborationVersion) {
+            throw new ItineraryConflictException(
+                    "PREVIEW_STALE",
+                    "Chuyến đi đã thay đổi sau khi preview. Vui lòng tải lại preview mới."
+            );
+        }
+
+        List<ObjectId> removedItemObjectIds = claims.removedItemIds() == null
+                ? List.of()
+                : claims.removedItemIds().stream().map(ObjectId::new).toList();
+
+        InteractionCleanupPreview currentPreview =
+                interactionCleanup.previewForItems(id, removedItemObjectIds);
+        if (currentPreview.getVoteCount() != claims.voteCount()
+                || currentPreview.getCommentCount() != claims.commentCount()) {
+            throw new ItineraryConflictException(
+                    "PREVIEW_STALE",
+                    "Số lượng tương tác đã thay đổi sau khi preview. Vui lòng tải lại preview mới."
+            );
+        }
+
+        if (!removedItemObjectIds.isEmpty()) {
+            interactionCleanup.deleteForItems(id, removedItemObjectIds);
+        }
+
+        List<ItineraryDay> oldDays = trip.getItineraryDays() == null ? List.of() : trip.getItineraryDays();
+        List<ItineraryDay> newDays = itinerarySchedule.createDays(claims.newStartDate(), claims.newEndDate());
+        int minDays = Math.min(oldDays.size(), newDays.size());
+
+        for (int i = 0; i < minDays; i++) {
+            ItineraryDay oldDay = oldDays.get(i);
+            ItineraryDay newDay = newDays.get(i);
+            newDay.setId(oldDay.getId());
+            newDay.setItems(oldDay.getItems() == null ? new ArrayList<>() : new ArrayList<>(oldDay.getItems()));
+        }
+
+        for (ItineraryDay day : newDays) {
+            if (day.getItems() == null) continue;
+            for (ItineraryItem item : day.getItems()) {
+                ItinerarySchedule.TimeRange range = itinerarySchedule.resolveTimeRange(
+                        day.getDate(),
+                        claims.newEndDate(),
+                        item.getStartTime(),
+                        item.getEndTime()
+                );
+                itinerarySchedule.validateNoOverlap(
+                        newDays,
+                        claims.newEndDate(),
+                        range,
+                        item.getId()
+                );
+            }
+        }
+
+        trip.setStartDate(claims.newStartDate());
+        trip.setEndDate(claims.newEndDate());
+        trip.setItineraryDays(newDays);
+
+        Instant now = Instant.now();
+        boolean saved = itineraryWriteRepository.saveTripDetails(
+                trip,
+                trip.getCollaborationVersion(),
+                now
+        );
+
+        if (!saved) {
+            throw new ItineraryConflictException(
+                    "VERSION_CONFLICT",
+                    "Chuyến đi đã thay đổi. Vui lòng tải lại."
+            );
+        }
+
+        List<String> affectedDayIds = newDays.stream().map(d -> d.getId().toHexString()).toList();
+        List<String> affectedItemIds = newDays.stream()
+                .filter(d -> d.getItems() != null)
+                .flatMap(d -> d.getItems().stream())
+                .map(i -> i.getId().toHexString())
+                .toList();
+        List<String> removedItemIds = claims.removedItemIds() == null ? List.of() : claims.removedItemIds();
+
+        events.publishAfterCommit(new TripEvent(
+                UUID.randomUUID().toString(),
+                TripEvent.EventType.ITINERARY_UPDATED,
+                id.toHexString(),
+                id.toHexString(),
+                null,
+                TripEvent.Action.DATES_CHANGED,
+                trip.getCollaborationVersion(),
+                now,
+                affectedDayIds,
+                affectedItemIds,
+                removedItemIds
+        ));
+
+        return tripMapper.toResponse(trip, true);
     }
 
     private Trip findTrip(ObjectId tripId) {
