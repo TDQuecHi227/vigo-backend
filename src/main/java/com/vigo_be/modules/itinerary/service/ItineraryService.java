@@ -1,6 +1,7 @@
 package com.vigo_be.modules.itinerary.service;
 
 import com.vigo_be.modules.interaction.service.contract.TripCollaborationGuard;
+import com.vigo_be.modules.interaction.service.contract.InteractionCleanup;
 import com.vigo_be.infrastructure.sse.TripEventPublisher;
 import com.vigo_be.infrastructure.sse.TripEvent;
 import java.util.UUID;
@@ -48,6 +49,7 @@ public class ItineraryService {
     private final TripItineraryWriteRepository itineraryWriteRepository;
     private final TripCollaborationGuard collaborationGuard;
     private final TripEventPublisher events;
+    private final InteractionCleanup interactionCleanup;
 
     public ItineraryResponse getItinerary(
             String tripId,
@@ -74,7 +76,7 @@ public class ItineraryService {
                             day.getId(),
                             index + 1,
                             date,
-                            day.getItems()
+                            sortedItems(day.getItems())
                     );
 
             days.add(responseDay);
@@ -171,9 +173,7 @@ public class ItineraryService {
 
         items.add(item);
 
-        // HH:mm có định dạng cố định nên có thể sắp xếp theo chuỗi.
-        items.sort(Comparator.comparing(ItineraryItem::getStartTime));
-
+        // Hoạt động mới được thêm cuối danh sách để giữ thứ tự kéo-thả hiện tại.
         for (int index = 0; index < items.size(); index++) {
             items.get(index).setOrder(index + 1);
         }
@@ -288,16 +288,6 @@ public class ItineraryService {
         item.setVersion(item.getVersion() + 1);
         item.setUpdatedAt(now);
 
-        List<ItineraryItem> items = new ArrayList<>(day.getItems());
-
-        items.sort(Comparator.comparing(ItineraryItem::getStartTime));
-
-        for (int index = 0; index < items.size(); index++) {
-            items.get(index).setOrder(index + 1);
-        }
-
-        day.setItems(items);
-
         boolean saved = itineraryWriteRepository.saveSchedule(
                 trip,
                 trip.getCollaborationVersion(),
@@ -315,6 +305,234 @@ public class ItineraryService {
         return tripMapper.toResponse(item);
     }
 
+    @Transactional(transactionManager = "mongoTransactionManager")
+    public void deleteItem(
+            String tripId,
+            String itemId,
+            String currentUserId,
+            Long expectedVersion
+    ) {
+        ObjectId parsedTripId = parseId(tripId);
+        ObjectId parsedItemId = parseId(itemId);
+        ObjectId actorId = parseId(currentUserId);
+
+        if (expectedVersion == null || expectedVersion < 1) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Phải gửi version hoạt động hợp lệ"
+            );
+        }
+
+        requireWritableMember(parsedTripId, actorId);
+        collaborationGuard.acquire(parsedTripId);
+        requireWritableMember(parsedTripId, actorId);
+
+        Trip trip = tripRepository.findById(parsedTripId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Không tìm thấy chuyến đi"
+                ));
+        ItemLocation location = findItemLocation(trip, parsedItemId);
+
+        if (!Long.valueOf(expectedVersion).equals(location.item().getVersion())) {
+            throw new ItineraryConflictException(
+                    "VERSION_CONFLICT",
+                    "Hoạt động đã thay đổi. Vui lòng tải lại."
+            );
+        }
+
+        List<ObjectId> removedItemIds = List.of(parsedItemId);
+        interactionCleanup.deleteForItems(parsedTripId, removedItemIds);
+
+        List<ItineraryItem> remainingItems = new ArrayList<>(
+                location.day().getItems() == null ? List.of() : location.day().getItems()
+        );
+        remainingItems.removeIf(item -> parsedItemId.equals(item.getId()));
+
+        Instant now = Instant.now();
+        renumber(remainingItems, now);
+        location.day().setItems(remainingItems);
+
+        boolean saved = itineraryWriteRepository.saveSchedule(
+                trip,
+                trip.getCollaborationVersion(),
+                now
+        );
+        if (!saved) {
+            throw new ItineraryConflictException(
+                    "VERSION_CONFLICT",
+                    "Lịch trình đã thay đổi. Vui lòng tải lại."
+            );
+        }
+
+        TripEvent event = new TripEvent(
+                UUID.randomUUID().toString(),
+                TripEvent.EventType.ITINERARY_UPDATED,
+                parsedTripId.toHexString(),
+                parsedItemId.toHexString(),
+                parsedItemId.toHexString(),
+                TripEvent.Action.ITEM_DELETED,
+                trip.getCollaborationVersion(),
+                now,
+                List.of(location.day().getId().toHexString()),
+                List.of(),
+                List.of(parsedItemId.toHexString())
+        );
+        events.publishAfterCommit(event);
+    }
+
+    @Transactional(transactionManager = "mongoTransactionManager")
+    public List<ItineraryItemResponse> reorderItems(
+            String tripId,
+            String dayId,
+            String currentUserId,
+            List<String> requestedItemIds
+    ) {
+        ObjectId parsedTripId = parseId(tripId);
+        ObjectId parsedDayId = parseId(dayId);
+        ObjectId actorId = parseId(currentUserId);
+
+        requireWritableMember(parsedTripId, actorId);
+        collaborationGuard.acquire(parsedTripId);
+        requireWritableMember(parsedTripId, actorId);
+
+        Trip trip = tripRepository.findById(parsedTripId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Không tìm thấy chuyến đi"
+                ));
+        ItineraryDay day = findDay(trip, parsedDayId);
+
+        List<ItineraryItem> currentItems = day.getItems() == null
+                ? new ArrayList<>()
+                : day.getItems();
+        if (requestedItemIds == null || requestedItemIds.size() != currentItems.size()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Danh sách phải chứa đủ hoạt động trong ngày"
+            );
+        }
+
+        List<ItineraryItem> reorderedItems = new ArrayList<>();
+        List<ObjectId> remainingIds = new ArrayList<>();
+        for (ItineraryItem item : currentItems) {
+            remainingIds.add(item.getId());
+        }
+
+        for (String itemId : requestedItemIds) {
+            ObjectId parsedItemId = parseId(itemId);
+            if (!remainingIds.remove(parsedItemId)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Danh sách có item trùng hoặc item không thuộc ngày này");
+            }
+            reorderedItems.add(findById(currentItems, parsedItemId));
+        }
+
+        if (!remainingIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Danh sách thiếu hoạt động trong ngày");
+        }
+
+        boolean orderChanged = false;
+        for (int index = 0; index < reorderedItems.size(); index++) {
+            ItineraryItem currentItem = currentItems.get(index);
+            ItineraryItem requestedItem = reorderedItems.get(index);
+            if (!currentItem.getId().equals(requestedItem.getId())) {
+                orderChanged = true;
+                break;
+            }
+        }
+
+        if (!orderChanged) {
+            List<ItineraryItemResponse> currentResponses = new ArrayList<>();
+            for (ItineraryItem item : reorderedItems) {
+                currentResponses.add(tripMapper.toResponse(item));
+            }
+            return currentResponses;
+        }
+
+        Instant now = Instant.now();
+        renumber(reorderedItems, now);
+        day.setItems(reorderedItems);
+
+        boolean saved = itineraryWriteRepository.saveSchedule(
+                trip,
+                trip.getCollaborationVersion(),
+                now
+        );
+        if (!saved) {
+            throw new ItineraryConflictException(
+                    "VERSION_CONFLICT",
+                    "Lịch trình đã thay đổi. Vui lòng tải lại."
+            );
+        }
+
+        List<String> affectedIds = new ArrayList<>();
+        for (ItineraryItem item : reorderedItems) {
+            affectedIds.add(item.getId().toHexString());
+        }
+
+        TripEvent event = new TripEvent(
+                UUID.randomUUID().toString(),
+                TripEvent.EventType.ITINERARY_UPDATED,
+                parsedTripId.toHexString(),
+                parsedDayId.toHexString(),
+                null,
+                TripEvent.Action.ITEMS_REORDERED,
+                trip.getCollaborationVersion(),
+                now,
+                List.of(parsedDayId.toHexString()),
+                affectedIds,
+                List.of()
+        );
+        events.publishAfterCommit(event);
+
+        List<ItineraryItemResponse> responses = new ArrayList<>();
+        for (ItineraryItem item : reorderedItems) {
+            responses.add(tripMapper.toResponse(item));
+        }
+        return responses;
+    }
+
+    private ItineraryDay findDay(Trip trip, ObjectId dayId) {
+        if (trip.getItineraryDays() != null) {
+            for (ItineraryDay day : trip.getItineraryDays()) {
+                if (dayId.equals(day.getId())) {
+                    return day;
+                }
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy ngày trong chuyến đi");
+    }
+
+    private ItineraryItem findById(List<ItineraryItem> items, ObjectId itemId) {
+        for (ItineraryItem item : items) {
+            if (itemId.equals(item.getId())) {
+                return item;
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Hoạt động không thuộc ngày này");
+    }
+
+    private List<ItineraryItemResponse> sortedItems(List<ItineraryItemResponse> items) {
+        if (items == null) {
+            return List.of();
+        }
+        return items.stream().sorted(Comparator.comparing(ItineraryItemResponse::getOrder,
+                Comparator.nullsLast(Integer::compareTo))).toList();
+    }
+
+    private void renumber(List<ItineraryItem> items, Instant now) {
+        for (int index = 0; index < items.size(); index++) {
+            ItineraryItem item = items.get(index);
+            int newOrder = index + 1;
+            if (item.getOrder() == null || item.getOrder() != newOrder) {
+                item.setOrder(newOrder);
+                item.setVersion(item.getVersion() == null ? 1L : item.getVersion() + 1L);
+                item.setUpdatedAt(now);
+            }
+        }
+    }
+
     private void requireWritableMember(ObjectId tripId, ObjectId actorId) {
         TripMember member = tripMemberService.requireMember(tripId, actorId);
         if (member.getRole() != TripMember.TripRole.ORGANIZER && member.getRole() != TripMember.TripRole.MEMBER) {
@@ -327,7 +545,7 @@ public class ItineraryService {
         events.publishAfterCommit(new TripEvent(
                 UUID.randomUUID().toString(), TripEvent.EventType.ITINERARY_UPDATED,
                 trip.getId().toHexString(), item.getId().toHexString(), item.getId().toHexString(), action,
-                item.getVersion(), Instant.now(), List.of(day.getId().toHexString()),
+                trip.getCollaborationVersion(), Instant.now(), List.of(day.getId().toHexString()),
                 List.of(item.getId().toHexString()), List.of()));
     }
     private ObjectId parseId(String value) {

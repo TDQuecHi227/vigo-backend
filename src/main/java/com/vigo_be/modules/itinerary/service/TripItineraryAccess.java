@@ -69,7 +69,7 @@ public class TripItineraryAccess implements ItineraryAccess {
         }
         events.publishAfterCommit(new TripEvent(UUID.randomUUID().toString(), TripEvent.EventType.ITINERARY_UPDATED,
                 tripId.toHexString(), itemId.toHexString(), itemId.toHexString(), TripEvent.Action.PLACE_CONFIRMED,
-                item.getVersion(), now, List.of(), List.of(itemId.toHexString()), List.of()));
+                trip.getCollaborationVersion(), now, List.of(), List.of(itemId.toHexString()), List.of()));
         return snapshot(trip, item);
     }
 

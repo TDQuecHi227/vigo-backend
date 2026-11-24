@@ -16,7 +16,11 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import com.vigo_be.modules.itinerary.dto.request.UpdateItineraryItemRequest;
+import com.vigo_be.modules.itinerary.dto.request.ReorderItineraryItemsRequest;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.PutMapping;
 @RestController
 @RequestMapping("/trips/{tripId}/itinerary")
 @RequiredArgsConstructor
@@ -67,5 +71,19 @@ public class ItineraryController {
                 authentication.getName(),
                 request
         );
+    }
+
+    @DeleteMapping("/items/{itemId}")
+    public ResponseEntity<Void> deleteItem(@PathVariable String tripId, @PathVariable String itemId,
+            Authentication authentication, @RequestParam Long expectedVersion) {
+        itineraryService.deleteItem(tripId, itemId, authentication.getName(), expectedVersion);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/days/{dayId}/items/order")
+    public java.util.List<ItineraryItemResponse> reorderItems(@PathVariable String tripId,
+            @PathVariable String dayId, Authentication authentication,
+            @Valid @RequestBody ReorderItineraryItemsRequest request) {
+        return itineraryService.reorderItems(tripId, dayId, authentication.getName(), request.getItemIds());
     }
 }
