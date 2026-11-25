@@ -19,89 +19,78 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import com.vigo_be.modules.itinerary.dto.request.UpdateItineraryItemRequest;
-import com.vigo_be.modules.itinerary.dto.request.ReorderItineraryItemsRequest;
 import org.springframework.web.bind.annotation.PatchMapping;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.PutMapping;
+
 @RestController
 @RequestMapping("/trips/{tripId}/itinerary")
 @RequiredArgsConstructor
 public class ItineraryController {
 
-    private final ItineraryService itineraryService;
+        private final ItineraryService itineraryService;
 
-    @GetMapping
-    public ItineraryResponse getItinerary(
-            @PathVariable String tripId,
-            Authentication authentication
-    ) {
-        String currentUserId = authentication.getName();
+        @GetMapping
+        public ItineraryResponse getItinerary(
+                        @PathVariable String tripId,
+                        Authentication authentication) {
+                String currentUserId = authentication.getName();
 
-        return itineraryService.getItinerary(
-                tripId,
-                currentUserId
-        );
-    }
-    @PostMapping("/days/{dayId}/items")
-    public ResponseEntity<ItineraryItemResponse> createItem(
-            @PathVariable String tripId,
-            @PathVariable String dayId,
-            Authentication authentication,
-            @Valid @RequestBody CreateItineraryItemRequest request
-    ) {
-        ItineraryItemResponse response = itineraryService.createItem(
-                tripId,
-                dayId,
-                authentication.getName(),
-                request
-        );
+                return itineraryService.getItinerary(
+                                tripId,
+                                currentUserId);
+        }
 
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(response);
-    }
-    @PatchMapping("/items/{itemId}")
-    public ItineraryItemResponse updateItem(
-            @PathVariable String tripId,
-            @PathVariable String itemId,
-            Authentication authentication,
-            @Valid @RequestBody UpdateItineraryItemRequest request
-    ) {
-        return itineraryService.updateItem(
-                tripId,
-                itemId,
-                authentication.getName(),
-                request
-        );
-    }
+        @PostMapping("/days/{dayId}/items")
+        public ResponseEntity<ItineraryItemResponse> createItem(
+                        @PathVariable String tripId,
+                        @PathVariable String dayId,
+                        Authentication authentication,
+                        @Valid @RequestBody CreateItineraryItemRequest request) {
+                ItineraryItemResponse response = itineraryService.createItem(
+                                tripId,
+                                dayId,
+                                authentication.getName(),
+                                request);
 
-    @PostMapping("/items/{itemId}/deletion-preview")
-    public ItemDeletionPreviewResponse previewItemDeletion(
-            @PathVariable String tripId,
-            @PathVariable String itemId,
-            Authentication authentication
-    ) {
-        return itineraryService.previewItemDeletion(
-                tripId,
-                itemId,
-                authentication.getName()
-        );
-    }
+                return ResponseEntity
+                                .status(HttpStatus.CREATED)
+                                .body(response);
+        }
 
-    @DeleteMapping("/items/{itemId}")
-    public ResponseEntity<Void> deleteItem(
-            @PathVariable String tripId,
-            @PathVariable String itemId,
-            @RequestParam(name = "previewToken", required = false) String previewToken,
-            Authentication authentication
-    ) {
-        itineraryService.deleteItem(
-                tripId,
-                itemId,
-                previewToken,
-                authentication.getName()
-        );
-        return ResponseEntity.noContent().build();
-    }
+        @PatchMapping("/items/{itemId}")
+        public ItineraryItemResponse updateItem(
+                        @PathVariable String tripId,
+                        @PathVariable String itemId,
+                        Authentication authentication,
+                        @Valid @RequestBody UpdateItineraryItemRequest request) {
+                return itineraryService.updateItem(
+                                tripId,
+                                itemId,
+                                authentication.getName(),
+                                request);
+        }
+
+        @PostMapping("/items/{itemId}/deletion-preview")
+        public ItemDeletionPreviewResponse previewItemDeletion(
+                        @PathVariable String tripId,
+                        @PathVariable String itemId,
+                        Authentication authentication) {
+                return itineraryService.previewItemDeletion(
+                                tripId,
+                                itemId,
+                                authentication.getName());
+        }
+
+        @DeleteMapping("/items/{itemId}")
+        public ResponseEntity<Void> deleteItem(
+                        @PathVariable String tripId,
+                        @PathVariable String itemId,
+                        @RequestParam(name = "previewToken", required = false) String previewToken,
+                        Authentication authentication) {
+                itineraryService.deleteItem(
+                                tripId,
+                                itemId,
+                                previewToken,
+                                authentication.getName());
+                return ResponseEntity.noContent().build();
+        }
 }
