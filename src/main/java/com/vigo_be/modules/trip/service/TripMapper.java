@@ -24,6 +24,9 @@ public class TripMapper {
         response.setId(toHex(trip.getId()));
         response.setName(trip.getName());
         response.setDestination(trip.getDestination());
+        response.setAreaId(trip.getAreaId());
+        response.setLatitude(trip.getLatitude());
+        response.setLongitude(trip.getLongitude());
         response.setStartDate(trip.getStartDate());
         response.setEndDate(trip.getEndDate());
         response.setEstimatedBudget(trip.getEstimatedBudget());

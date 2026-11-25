@@ -73,6 +73,9 @@ public class TripService {
         trip.setId(new ObjectId());
         trip.setName(request.getName().strip());
         trip.setDestination(request.getDestination().strip());
+        trip.setAreaId(request.getAreaId());
+        trip.setLatitude(request.getLatitude());
+        trip.setLongitude(request.getLongitude());
         trip.setStartDate(request.getStartDate());
         trip.setEndDate(request.getEndDate());
         trip.setEstimatedBudget(request.getEstimatedBudget());
@@ -189,6 +192,18 @@ public class TripService {
 
         if (request.getDestination() != null) {
             trip.setDestination(request.getDestination().strip());
+        }
+
+        if (request.getAreaId() != null) {
+            trip.setAreaId(request.getAreaId());
+        }
+
+        if (request.getLatitude() != null) {
+            trip.setLatitude(request.getLatitude());
+        }
+
+        if (request.getLongitude() != null) {
+            trip.setLongitude(request.getLongitude());
         }
 
         if (request.getEstimatedBudget() != null) {

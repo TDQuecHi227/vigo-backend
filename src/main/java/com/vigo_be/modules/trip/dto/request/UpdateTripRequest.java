@@ -24,6 +24,10 @@ public class UpdateTripRequest {
     @Pattern(regexp = "(?s).*\\S.*", message = "Destination must not be blank")
     private String destination;
 
+    private String areaId;
+    private Double latitude;
+    private Double longitude;
+
     private Instant startDate;
     private Instant endDate;
 
