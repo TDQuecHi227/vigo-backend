@@ -7,7 +7,6 @@ import com.vigo_be.infrastructure.sse.TripEventPublisher;
 import com.vigo_be.infrastructure.sse.TripEvent;
 import java.util.UUID;
 import java.time.Duration;
-
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -41,9 +40,7 @@ import com.vigo_be.modules.itinerary.exception.ItineraryConflictException;
 @Service
 @RequiredArgsConstructor
 public class ItineraryService {
-
         private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
-
         private final TripService tripService;
         private final TripRepository tripRepository;
         private final TripMemberService tripMemberService;

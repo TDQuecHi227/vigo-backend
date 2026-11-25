@@ -19,7 +19,11 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import com.vigo_be.modules.itinerary.dto.request.UpdateItineraryItemRequest;
+import com.vigo_be.modules.itinerary.dto.request.ReorderItineraryItemsRequest;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.PutMapping;
 @RestController
 @RequestMapping("/trips/{tripId}/itinerary")
 @RequiredArgsConstructor

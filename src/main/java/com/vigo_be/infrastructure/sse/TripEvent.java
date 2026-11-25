@@ -74,6 +74,7 @@ public class TripEvent {
     public enum Action {
         ITEM_CREATED,
         ITEM_UPDATED,
+        ITEMS_REORDERED,
         ITEM_DELETED,
         DATES_CHANGED,
         PLACE_CONFIRMED,
