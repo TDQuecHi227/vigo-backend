@@ -39,9 +39,12 @@ build/
 
 # Ignore docs folder
 /docs/
+!/docs/SPRINT_2_COLLABORATIVE_ITINERARY_FLOW.md
 
 # Ignore tasks folder
 /tasks/
 
 AUTH-ACCOUNT.md
 account-security.postman_collection.json
+
+/src/test/

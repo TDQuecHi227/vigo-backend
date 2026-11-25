@@ -22,5 +22,6 @@ public class ItineraryItem {
     private String endTime;
     private String note;
     private ObjectId placeId;
+    private Long version;
     private Instant updatedAt;
 }

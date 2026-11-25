@@ -10,11 +10,9 @@ import jakarta.validation.constraints.Pattern;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 
-/**
- * Partial trip update. Null fields are left unchanged by the service.
- * When updating only one date, the service must validate it against the stored date.
- */
 @Getter
 @Setter
 @NoArgsConstructor
@@ -25,6 +23,10 @@ public class UpdateTripRequest {
 
     @Pattern(regexp = "(?s).*\\S.*", message = "Destination must not be blank")
     private String destination;
+
+    private String areaId;
+    private Double latitude;
+    private Double longitude;
 
     private Instant startDate;
     private Instant endDate;
@@ -37,4 +39,8 @@ public class UpdateTripRequest {
     public boolean isDateRangeValid() {
         return startDate == null || endDate == null || !endDate.isBefore(startDate);
     }
+
+    @NotNull(message = "Phiên bản chuyến đi là bắt buộc")
+    @Min(value = 0, message = "Phiên bản chuyến đi không được âm")
+    private Long expectedCollaborationVersion;
 }

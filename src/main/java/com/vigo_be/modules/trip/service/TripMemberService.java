@@ -1,5 +1,13 @@
 package com.vigo_be.modules.trip.service;
 
+import com.vigo_be.modules.interaction.service.contract.TripCollaborationGuard;
+import com.vigo_be.modules.interaction.service.contract.InteractionMembershipHandler;
+import com.vigo_be.infrastructure.sse.TripEventPublisher;
+import com.vigo_be.infrastructure.sse.TripEvent;
+import com.vigo_be.modules.trip.model.Trip;
+import java.util.UUID;
+import java.time.Instant;
+
 import java.util.List;
 
 import com.vigo_be.modules.trip.dto.response.TripMemberResponse;
@@ -21,6 +29,9 @@ public class TripMemberService {
     private final TripMemberRepository tripMemberRepository;
     private final TripRepository tripRepository;
     private final TripMapper tripMapper;
+    private final TripCollaborationGuard collaborationGuard;
+    private final InteractionMembershipHandler interactionMembership;
+    private final TripEventPublisher events;
 
     public List<TripMemberResponse> getTripMembers(String tripId, String currentUserId) {
         ObjectId id = TripIds.parse(tripId, "Trip ID");
@@ -42,10 +53,21 @@ public class TripMemberService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Role must be MEMBER or VIEWER");
         }
+        collaborationGuard.acquire(id);
+        requireOrganizer(id, actorId);
         TripMember member = findMember(id, targetId);
         requireNotOrganizer(member);
+        if (member.getRole() == role) {
+            return tripMapper.toResponse(member);
+        }
         member.setRole(role);
-        return tripMapper.toResponse(tripMemberRepository.save(member));
+        TripMember saved = tripMemberRepository.save(member);
+        if (role == TripRole.VIEWER) {
+            interactionMembership.memberBecameViewer(id, saved.getId(), saved.getUserId());
+        } else {
+            publishRoleChanged(saved);
+        }
+        return tripMapper.toResponse(saved);
     }
 
     @Transactional(transactionManager = "mongoTransactionManager")
@@ -55,9 +77,12 @@ public class TripMemberService {
         ObjectId targetId = TripIds.parse(memberUserId, "Member user ID");
         requireTripExists(id);
         requireOrganizer(id, actorId);
+        collaborationGuard.acquire(id);
+        requireOrganizer(id, actorId);
         TripMember member = findMember(id, targetId);
         requireNotOrganizer(member);
         tripMemberRepository.delete(member);
+        interactionMembership.memberRemoved(id, member.getId(), member.getUserId());
     }
 
     @Transactional(transactionManager = "mongoTransactionManager")
@@ -65,9 +90,22 @@ public class TripMemberService {
         ObjectId id = TripIds.parse(tripId, "Trip ID");
         ObjectId userId = TripIds.parse(currentUserId, "User ID");
         requireTripExists(id);
+        requireMember(id, userId);
+        collaborationGuard.acquire(id);
         TripMember member = requireMember(id, userId);
         requireNotOrganizer(member);
         tripMemberRepository.delete(member);
+        interactionMembership.memberLeft(id, member.getId(), member.getUserId());
+    }
+
+    private void publishRoleChanged(TripMember member) {
+        Trip trip = tripRepository.findById(member.getTripId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Trip not found"));
+        events.publishAfterCommit(new TripEvent(
+                UUID.randomUUID().toString(), TripEvent.EventType.MEMBERSHIP_UPDATED,
+                member.getTripId().toHexString(), member.getId().toHexString(), null,
+                TripEvent.Action.ROLE_CHANGED, trip.getCollaborationVersion(),
+                Instant.now(), List.of(), List.of(), List.of()));
     }
 
     public TripMember requireMember(ObjectId tripId, ObjectId userId) {
