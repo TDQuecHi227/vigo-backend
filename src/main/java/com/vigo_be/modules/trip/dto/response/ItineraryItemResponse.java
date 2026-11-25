@@ -18,6 +18,7 @@ public class ItineraryItemResponse {
     private String endTime;
     private String note;
     private String placeId;
+    private Integer endDayOffset;
     private Long version;
     private Instant updatedAt;
 }

@@ -16,6 +16,9 @@ public class TripResponse {
     private String id;
     private String name;
     private String destination;
+    private String areaId;
+    private Double latitude;
+    private Double longitude;
     private Instant startDate;
     private Instant endDate;
     private BigDecimal estimatedBudget;

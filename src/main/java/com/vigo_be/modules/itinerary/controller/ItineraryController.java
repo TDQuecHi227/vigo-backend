@@ -1,12 +1,15 @@
 package com.vigo_be.modules.itinerary.controller;
 
+import com.vigo_be.modules.itinerary.dto.response.ItemDeletionPreviewResponse;
 import com.vigo_be.modules.itinerary.dto.response.ItineraryResponse;
 import com.vigo_be.modules.itinerary.service.ItineraryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import com.vigo_be.modules.itinerary.dto.request.CreateItineraryItemRequest;
 import com.vigo_be.modules.trip.dto.response.ItineraryItemResponse;
@@ -73,17 +76,32 @@ public class ItineraryController {
         );
     }
 
-    @DeleteMapping("/items/{itemId}")
-    public ResponseEntity<Void> deleteItem(@PathVariable String tripId, @PathVariable String itemId,
-            Authentication authentication, @RequestParam Long expectedVersion) {
-        itineraryService.deleteItem(tripId, itemId, authentication.getName(), expectedVersion);
-        return ResponseEntity.noContent().build();
+    @PostMapping("/items/{itemId}/deletion-preview")
+    public ItemDeletionPreviewResponse previewItemDeletion(
+            @PathVariable String tripId,
+            @PathVariable String itemId,
+            Authentication authentication
+    ) {
+        return itineraryService.previewItemDeletion(
+                tripId,
+                itemId,
+                authentication.getName()
+        );
     }
 
-    @PutMapping("/days/{dayId}/items/order")
-    public java.util.List<ItineraryItemResponse> reorderItems(@PathVariable String tripId,
-            @PathVariable String dayId, Authentication authentication,
-            @Valid @RequestBody ReorderItineraryItemsRequest request) {
-        return itineraryService.reorderItems(tripId, dayId, authentication.getName(), request.getItemIds());
+    @DeleteMapping("/items/{itemId}")
+    public ResponseEntity<Void> deleteItem(
+            @PathVariable String tripId,
+            @PathVariable String itemId,
+            @RequestParam(name = "previewToken", required = false) String previewToken,
+            Authentication authentication
+    ) {
+        itineraryService.deleteItem(
+                tripId,
+                itemId,
+                previewToken,
+                authentication.getName()
+        );
+        return ResponseEntity.noContent().build();
     }
 }

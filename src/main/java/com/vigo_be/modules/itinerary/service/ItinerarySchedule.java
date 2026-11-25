@@ -79,9 +79,9 @@ public class ItinerarySchedule {
 
         // Rút ngắn cần luồng preview và xác nhận riêng.
         if (newDays.size() < existingDays.size()) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Chưa hỗ trợ rút ngắn chuyến đi ở luồng này"
+            throw new ItineraryConflictException(
+                    "CONFIRMATION_REQUIRED",
+                    "Rút ngắn chuyến đi có thể làm mất hoạt động. Vui lòng sử dụng API preview và xác nhận đổi khoảng ngày."
             );
         }
 

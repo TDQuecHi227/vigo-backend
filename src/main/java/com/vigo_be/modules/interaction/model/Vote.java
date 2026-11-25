@@ -10,12 +10,19 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.bson.types.ObjectId;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 @Getter
 @Setter
 @NoArgsConstructor
 @Document(collection = "votes")
+@CompoundIndex(
+        name = "pending_vote_unique",
+        def = "{'tripId': 1, 'itemId': 1}",
+        partialFilter = "{'resolutionState': 'PENDING'}",
+        unique = true
+)
 public class Vote {
 
     @Id
