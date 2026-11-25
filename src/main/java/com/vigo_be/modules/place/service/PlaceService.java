@@ -28,7 +28,8 @@ import org.springframework.stereotype.Service;
 public class PlaceService {
     private static final List<PlaceSearchResponse.Attribution> BASE_ATTRIBUTIONS = List.of(
             new PlaceSearchResponse.Attribution("Powered by Geoapify", "https://www.geoapify.com/"),
-            new PlaceSearchResponse.Attribution("© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"));
+            new PlaceSearchResponse.Attribution("© OpenStreetMap contributors",
+                    "https://www.openstreetmap.org/copyright"));
 
     private final GeoapifyClient geoapify;
     private final PlaceRepository places;
@@ -44,10 +45,12 @@ public class PlaceService {
                 .map(this::properties).toList();
         List<PlaceDestinationsResponse.Destination> results = matches.stream()
                 .map(value -> new PlaceDestinationsResponse.Destination(value.placeId(),
-                        name(value), value.formatted(), value.lat(), value.lon())).toList();
+                        name(value), value.formatted(), value.lat(), value.lon()))
+                .toList();
         var sources = new LinkedHashSet<>(BASE_ATTRIBUTIONS);
         for (var value : matches) {
-            if (value.datasource() != null) sources.addAll(attributions(value.datasource().attribution(), value.datasource().url()));
+            if (value.datasource() != null)
+                sources.addAll(attributions(value.datasource().attribution(), value.datasource().url()));
         }
         return new PlaceDestinationsResponse(results, List.copyOf(sources));
     }
@@ -60,7 +63,8 @@ public class PlaceService {
                 .map(this::properties).map(this::toSearchResult).toList();
         // A candidate offset does not guarantee that another page contains matches.
         Integer nextOffset = results.size() == request.limit() && request.offset() + request.limit() <= 10000
-                ? request.offset() + request.limit() : null;
+                ? request.offset() + request.limit()
+                : null;
         return new PlaceSearchResponse(results, request.offset(), request.limit(), nextOffset);
     }
 
@@ -69,11 +73,19 @@ public class PlaceService {
         if (id.length() < 2 || id.length() > 2048) {
             throw PlaceException.invalid("ID địa điểm không hợp lệ.");
         }
-        GeoapifyResponse.Properties selected = geoapify.details(id).features().stream().map(this::properties)
+        List<GeoapifyResponse.Properties> detailProps = geoapify.details(id).features().stream()
+                .map(this::properties)
+                .toList();
+        GeoapifyResponse.Properties selected = detailProps.stream()
                 .filter(value -> "details".equals(value.featureType()) && id.equals(value.placeId()))
-                .findFirst().orElseThrow(() -> new PlaceException(HttpStatus.NOT_FOUND, "PLACE_NOT_FOUND",
+                .findFirst()
+                .or(() -> detailProps.stream()
+                        .filter(value -> "details".equals(value.featureType()))
+                        .findFirst())
+                .orElseThrow(() -> new PlaceException(HttpStatus.NOT_FOUND, "PLACE_NOT_FOUND",
                         "Không tìm thấy địa điểm đã chọn. Vui lòng tìm kiếm lại."));
-        // Persist only provider-verified metadata; the client supplies just the external ID.
+        // Persist only provider-verified metadata; the client supplies just the
+        // external ID.
         Place place = new Place();
         place.setProvider(PlaceProvider.GEOAPIFY);
         place.setExternalPlaceId(selected.placeId());
@@ -90,9 +102,11 @@ public class PlaceService {
     }
 
     public ResolvedPlaceResponse getSelectedPlace(String placeId) {
-        if (placeId == null || !ObjectId.isValid(placeId)) throw PlaceException.invalid("ID nội bộ không hợp lệ.");
+        if (placeId == null || !ObjectId.isValid(placeId))
+            throw PlaceException.invalid("ID nội bộ không hợp lệ.");
         Place place = places.findByIdAndProvider(new ObjectId(placeId), PlaceProvider.GEOAPIFY)
-                .orElseThrow(() -> new PlaceException(HttpStatus.NOT_FOUND, "PLACE_NOT_FOUND", "Không tìm thấy địa điểm."));
+                .orElseThrow(
+                        () -> new PlaceException(HttpStatus.NOT_FOUND, "PLACE_NOT_FOUND", "Không tìm thấy địa điểm."));
         return toResolvedResponse(place);
     }
 
@@ -112,12 +126,14 @@ public class PlaceService {
         String attribution = value.datasource() == null ? null : value.datasource().attribution();
         String sourceUrl = value.datasource() == null ? null : value.datasource().url();
         return new PlaceSearchResponse.Result(PlaceProvider.GEOAPIFY, value.placeId(), name(value), value.formatted(),
-                value.lat(), value.lon(), mapUri(value.lat(), value.lon()), value.categories(), attributions(attribution, sourceUrl));
+                value.lat(), value.lon(), mapUri(value.lat(), value.lon()), value.categories(),
+                attributions(attribution, sourceUrl));
     }
 
     private ResolvedPlaceResponse toResolvedResponse(Place place) {
         PlaceSearchResponse.Result result = new PlaceSearchResponse.Result(PlaceProvider.GEOAPIFY,
-                place.getExternalPlaceId(), place.getName(), place.getAddress(), place.getLatitude(), place.getLongitude(),
+                place.getExternalPlaceId(), place.getName(), place.getAddress(), place.getLatitude(),
+                place.getLongitude(),
                 mapUri(place.getLatitude(), place.getLongitude()),
                 place.getCategories() == null ? List.of() : List.copyOf(place.getCategories()),
                 attributions(place.getSourceAttribution(), place.getSourceUrl()));
@@ -135,18 +151,21 @@ public class PlaceService {
     }
 
     private String name(GeoapifyResponse.Properties value) {
-        if (value.name() != null && !value.name().isBlank()) return value.name();
+        if (value.name() != null && !value.name().isBlank())
+            return value.name();
         return value.addressLine1() == null ? value.formatted() : value.addressLine1();
     }
 
     private String mapUri(Double latitude, Double longitude) {
-        if (latitude == null || longitude == null) return null;
+        if (latitude == null || longitude == null)
+            return null;
         return "https://www.openstreetmap.org/?mlat=" + latitude + "&mlon=" + longitude
                 + "#map=16/" + latitude + "/" + longitude;
     }
 
     private String safeUrl(String value) {
-        if (value == null) return null;
+        if (value == null)
+            return null;
         try {
             URI uri = URI.create(value);
             return ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
