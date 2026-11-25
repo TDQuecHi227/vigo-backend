@@ -69,6 +69,19 @@ public class ItineraryController {
                                 request);
         }
 
+        @DeleteMapping("/items/{itemId}/place")
+        public ItineraryItemResponse removePlace(
+                        @PathVariable String tripId,
+                        @PathVariable String itemId,
+                        @RequestParam(name = "expectedVersion", required = false) Long expectedVersion,
+                        Authentication authentication) {
+                return itineraryService.removePlace(
+                                tripId,
+                                itemId,
+                                expectedVersion,
+                                authentication.getName());
+        }
+
         @PostMapping("/items/{itemId}/deletion-preview")
         public ItemDeletionPreviewResponse previewItemDeletion(
                         @PathVariable String tripId,

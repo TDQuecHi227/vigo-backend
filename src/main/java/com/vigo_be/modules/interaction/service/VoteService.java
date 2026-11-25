@@ -89,11 +89,17 @@ public class VoteService {
         List<Vote> history = votes.findByTripIdAndItemIdOrderByCreatedAtDescIdDesc(parsedTripId, parsedItemId);
         AddVoteOptionResult result;
         if (history.isEmpty()) {
-            result = createFirstVote(parsedTripId, parsedItemId, actorId, item, placeId, request);
+            result = createFirstVote(parsedTripId, parsedItemId, actorId, item, placeId, request, null);
         } else {
             Vote currentVote = currentVote(history);
             if (currentVote == null) {
-                result = createFirstVote(parsedTripId, parsedItemId, actorId, item, placeId, request);
+                result = createFirstVote(parsedTripId, parsedItemId, actorId, item, placeId, request, null);
+            } else if (currentVote.getResolutionState() != Vote.ResolutionState.PENDING && item.getPlaceId() == null) {
+                Vote previousRoot = views.rootFor(currentVote);
+                previousRoot.setCurrentCycle(false);
+                previousRoot.setUpdatedAt(Instant.now());
+                votes.save(previousRoot);
+                result = createFirstVote(parsedTripId, parsedItemId, actorId, item, placeId, request, previousRoot.getId());
             } else {
                 result = addToOpenVote(currentVote, actorId, placeId, request);
             }
@@ -185,7 +191,8 @@ public class VoteService {
     }
 
     private AddVoteOptionResult createFirstVote(ObjectId tripId, ObjectId itemId, ObjectId actorId,
-                                               InteractionItem item, ObjectId placeId, AddVoteOptionRequest request) {
+                                               InteractionItem item, ObjectId placeId, AddVoteOptionRequest request,
+                                               ObjectId previousRootVoteId) {
         if (item.getPlaceId() != null) {
             throw invalidVoteAction();
         }
@@ -217,6 +224,7 @@ public class VoteService {
         vote.setNoBallotRetryUsed(false);
         vote.setActiveVoteId(voteId);
         vote.setCurrentCycle(true);
+        vote.setPreviousRootVoteId(previousRootVoteId);
         vote.setReconfirmationRequired(false);
         vote.setOptions(List.of(newOption(placeId)));
         vote.setBallots(List.of());
