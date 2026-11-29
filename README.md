@@ -1,7 +1,14 @@
 # ViGo Backend
 
+Hướng dẫn mới về xác minh email, quên/đổi mật khẩu và cấu hình Gmail SMTP:
+[AUTH-ACCOUNT.md](AUTH-ACCOUNT.md).
+
 Backend Java Spring Boot cho nền tảng lập kế hoạch chuyến đi cộng tác ViGo.
 Kiến trúc: **Client–Server + Layered Architecture + Modular Monolith**.
+
+Module Place dùng Goong Maps để tìm điểm đến/địa điểm và resolve ID nội bộ.
+Bật bằng `GOONG_ENABLED=true` và cấu hình `GOONG_API_KEY` (cùng `GOONG_BASE_URL`) trong môi trường chạy;
+tham khảo [.env.example](.env.example).
 
 ## Cấu trúc
 
@@ -46,8 +53,8 @@ Các module được chuẩn bị các tầng `controller`, `service`, `reposito
 `trip` vì lịch trình nằm trong document `trips`. `audit` có `service`,
 `repository`, `model`; chưa chuẩn bị endpoint ghi/sửa nhật ký từ client.
 
-Test được nhóm tương ứng trong `src/test/java/com/vigo_be/modules`,
-`infrastructure`, `common`; `support` chứa tiện ích kiểm thử dùng chung.
+Test hiện nằm trong `src/test/java/com/vigo_be/modules` và `infrastructure`;
+`modules/auth/AuthWebTestSupport` chứa cấu hình kiểm thử web dùng chung cho auth.
 
 ## Ba phần của kiến trúc
 
@@ -60,20 +67,25 @@ Test được nhóm tương ứng trong `src/test/java/com/vigo_be/modules`,
   cùng chạy trong một ứng dụng Spring Boot, một Maven project và một bản triển
   khai backend. Các module gọi nhau trong tiến trình qua API nghiệp vụ của Service.
 
-Chi tiết ranh giới module, sơ đồ luồng và quy ước dữ liệu xem
-[docs/architecture.md](docs/architecture.md).
+Luồng đăng nhập, cách đọc code và test thủ công xem
+[docs/google-login.md](docs/google-login.md).
 
 ## Trạng thái
 
-Đã tạo model MongoDB theo tài liệu 14 collection; các package chưa triển khai nghiệp vụ;
-SecurityConfig và CorsConfig hiện có vẫn là class rỗng.
+Đã tạo model MongoDB theo khung module của dự án và triển khai đăng nhập Google,
+JWT, refresh token, đăng nhập nhiều thiết bị và logout trong `modules/auth`.
+Đã có đăng ký/đăng nhập email và mật khẩu Vigo; xem [hướng dẫn Postman](docs/email-password-login.md).
+`User` và `UserRepository` thuộc `modules/user`; cấu hình Security, CORS, MongoDB
+thuộc `infrastructure/config`.
 Ranh giới module hiện được quy định bằng tài liệu và quy ước package, chưa có
 công cụ kiểm tra kiến trúc tự động.
 
-Có kiểm thử chuyển đổi model sang/từ BSON tại `ModelMongoMappingTest`, chạy bằng
-`./mvnw verify` (Windows: `.\mvnw.cmd verify`), không cần kết nối MongoDB.
+Có kiểm thử auth, API, luồng Google giả lập, BSON mapping và điều kiện cập nhật MongoDB,
+chạy bằng `./mvnw test` (Windows: `.\mvnw.cmd test`). Test không cần tài khoản Google
+hoặc MongoDB thật. Hướng dẫn đăng nhập và test thủ công: [docs/google-login.md](docs/google-login.md).
 
-Các file `.gitkeep` giúp Git lưu thư mục trống; có thể bỏ khi đã có source code.
+Các file `.gitkeep` chỉ giữ khung thư mục trống trong Git, không tham gia chạy ứng dụng.
+Chỉ giữ chúng ở thư mục chưa có file; thư mục đã có source/test không cần `.gitkeep`.
 12 collection đã có model với các field trong tài liệu. `ItineraryTemplate` và
 `TripPhoto` hiện chỉ là khung có `_id`; cần bổ sung schema trước khi triển khai
 nghiệp vụ cho hai collection này.

@@ -1,0 +1,71 @@
+{
+  "info": {
+    "name": "ViGo - Vote lifecycle (Anh Vu)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Backend B. Requires production ItineraryAccess, PlaceLookup, TripCollaborationGuard and MongoDB transactions. Use actual IDs and versions from REST. Keep the same key AND payload for retries; change the key for a new action. Confirm item is a minimal public snapshot; refetch itinerary for full item details. No credentials included."
+  },
+  "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{access_token}}", "type": "string"}]},
+  "variable": [
+    {"key": "base_url", "value": "http://localhost:8080/api"},
+    {"key": "access_token", "value": ""},
+    {"key": "trip_id", "value": ""},
+    {"key": "item_id", "value": ""},
+    {"key": "vote_id", "value": ""},
+    {"key": "option_id", "value": ""},
+    {"key": "place_id", "value": ""},
+    {"key": "vote_version", "value": "1"},
+    {"key": "item_version", "value": "1"},
+    {"key": "deadline", "value": "2030-01-01T12:00:00Z"},
+    {"key": "create_key", "value": "replace-example-1"},
+    {"key": "close_key", "value": "close-example-1"},
+    {"key": "reopen_key", "value": "reopen-example-1"},
+    {"key": "confirm_key", "value": "confirm-example-1"},
+    {"key": "cancel_key", "value": "cancel-example-1"}
+  ],
+  "item": [
+    {
+      "name": "1 - Get item vote history and actual versions",
+      "request": {"method": "GET", "url": "{{base_url}}/trips/{{trip_id}}/items/{{item_id}}/votes"}
+    },
+    {
+      "name": "2 - Create replacement cycle (Organizer, old place preserved)",
+      "request": {
+        "method": "POST", "url": "{{base_url}}/trips/{{trip_id}}/items/{{item_id}}/votes",
+        "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Idempotency-Key", "value": "{{create_key}}"}],
+        "body": {"mode": "raw", "raw": "{\n  \"placeIds\": [\"{{place_id}}\"],\n  \"expiresAt\": \"{{deadline}}\",\n  \"expectedItemVersion\": {{item_version}}\n}"}
+      }
+    },
+    {
+      "name": "3 - Close current active round",
+      "request": {
+        "method": "POST", "url": "{{base_url}}/trips/{{trip_id}}/votes/{{vote_id}}/close",
+        "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Idempotency-Key", "value": "{{close_key}}"}],
+        "body": {"mode": "raw", "raw": "{\n  \"expectedVersion\": {{vote_version}}\n}"}
+      }
+    },
+    {
+      "name": "4 - Reopen zero-ballot round once per cycle",
+      "request": {
+        "method": "POST", "url": "{{base_url}}/trips/{{trip_id}}/votes/{{vote_id}}/reopen",
+        "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Idempotency-Key", "value": "{{reopen_key}}"}],
+        "body": {"mode": "raw", "raw": "{\n  \"expectedVersion\": {{vote_version}},\n  \"expiresAt\": \"{{deadline}}\"\n}"}
+      }
+    },
+    {
+      "name": "5 - Confirm eligible option and item version",
+      "request": {
+        "method": "POST", "url": "{{base_url}}/trips/{{trip_id}}/votes/{{vote_id}}/confirm",
+        "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Idempotency-Key", "value": "{{confirm_key}}"}],
+        "body": {"mode": "raw", "raw": "{\n  \"expectedVersion\": {{vote_version}},\n  \"expectedItemVersion\": {{item_version}},\n  \"optionId\": \"{{option_id}}\"\n}"}
+      }
+    },
+    {
+      "name": "6 - Cancel manual close originally without ballots (keep old place)",
+      "request": {
+        "method": "POST", "url": "{{base_url}}/trips/{{trip_id}}/votes/{{vote_id}}/cancel",
+        "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Idempotency-Key", "value": "{{cancel_key}}"}],
+        "body": {"mode": "raw", "raw": "{\n  \"expectedVersion\": {{vote_version}}\n}"}
+      }
+    }
+  ]
+}

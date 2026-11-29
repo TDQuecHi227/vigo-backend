@@ -26,6 +26,8 @@ public class Trip {
 
     private String name;
     private String destination;
+    private Double latitude;
+    private Double longitude;
     private Instant startDate;
     private Instant endDate;
 
@@ -34,5 +36,6 @@ public class Trip {
 
     private List<TripInvitation> invitations;
     private List<ItineraryDay> itineraryDays;
+    private Long collaborationVersion;
     private Instant updatedAt;
 }

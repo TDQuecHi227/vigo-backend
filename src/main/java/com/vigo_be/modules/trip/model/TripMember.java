@@ -8,11 +8,16 @@ import lombok.Setter;
 import org.bson.types.ObjectId;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
-
+import org.springframework.data.mongodb.core.index.CompoundIndex;
 @Getter
 @Setter
 @NoArgsConstructor
 @Document(collection = "trip_members")
+@CompoundIndex(
+        name = "trip_member_unique",
+        def = "{'tripId': 1, 'userId': 1}",
+        unique = true
+)
 public class TripMember {
 
     @Id
