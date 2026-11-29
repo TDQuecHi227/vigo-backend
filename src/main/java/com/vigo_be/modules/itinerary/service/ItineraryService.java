@@ -28,6 +28,7 @@ import com.vigo_be.modules.trip.model.embedded.ItineraryDay;
 import com.vigo_be.modules.trip.model.embedded.ItineraryItem;
 import com.vigo_be.modules.trip.repository.TripRepository;
 import com.vigo_be.modules.trip.repository.TripItineraryWriteRepository;
+import com.vigo_be.modules.trip.repository.TripMemberRepository;
 import com.vigo_be.modules.trip.service.TripMapper;
 import com.vigo_be.modules.trip.service.TripMemberService;
 import org.bson.types.ObjectId;
@@ -43,6 +44,7 @@ public class ItineraryService {
         private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
         private final TripService tripService;
         private final TripRepository tripRepository;
+        private final TripMemberRepository tripMemberRepository;
         private final TripMemberService tripMemberService;
         private final TripMapper tripMapper;
         private final ItinerarySchedule itinerarySchedule;
@@ -291,6 +293,71 @@ public class ItineraryService {
                 return tripMapper.toResponse(item);
         }
 
+        @Transactional(transactionManager = "mongoTransactionManager")
+        public ItineraryItemResponse removePlace(
+                        String tripId,
+                        String itemId,
+                        Long expectedVersion,
+                        String currentUserId) {
+                ObjectId parsedTripId = parseId(tripId);
+                ObjectId parsedItemId = parseId(itemId);
+                ObjectId actorId = parseId(currentUserId);
+
+                requireWritableMember(parsedTripId, actorId);
+                collaborationGuard.acquire(parsedTripId);
+
+                TripMember member = tripMemberRepository.findByTripIdAndUserId(parsedTripId, actorId)
+                                .orElseThrow(() -> new ResponseStatusException(
+                                                HttpStatus.FORBIDDEN,
+                                                "Bạn không có quyền truy cập chuyến đi này"));
+
+                if (member.getRole() != TripMember.TripRole.ORGANIZER
+                                && member.getRole() != TripMember.TripRole.MEMBER) {
+                        throw new ResponseStatusException(
+                                        HttpStatus.FORBIDDEN,
+                                        "Bạn chỉ có quyền xem lịch trình");
+                }
+
+                Trip trip = tripRepository.findById(parsedTripId)
+                                .orElseThrow(() -> new ResponseStatusException(
+                                                HttpStatus.NOT_FOUND,
+                                                "Không tìm thấy chuyến đi"));
+
+                ItemLocation location = findItemLocation(trip, parsedItemId);
+                ItineraryDay day = location.day();
+                ItineraryItem item = location.item();
+
+                if (expectedVersion != null && !expectedVersion.equals(item.getVersion())) {
+                        throw new ItineraryConflictException(
+                                        "VERSION_CONFLICT",
+                                        "Hoạt động đã thay đổi. Vui lòng tải lại.");
+                }
+
+                if (item.getPlaceId() == null) {
+                        return tripMapper.toResponse(item);
+                }
+
+                Instant now = Instant.now();
+                long currentVersion = item.getVersion() == null ? 1L : item.getVersion();
+                item.setPlaceId(null);
+                item.setVersion(currentVersion + 1L);
+                item.setUpdatedAt(now);
+
+                boolean saved = itineraryWriteRepository.saveSchedule(
+                                trip,
+                                trip.getCollaborationVersion(),
+                                now);
+
+                if (!saved) {
+                        throw new ItineraryConflictException(
+                                        "VERSION_CONFLICT",
+                                        "Lịch trình đã thay đổi. Vui lòng tải lại.");
+                }
+
+                publishItemEvent(trip, day, item, TripEvent.Action.ITEM_UPDATED);
+                return tripMapper.toResponse(item);
+        }
+
         public ItemDeletionPreviewResponse previewItemDeletion(
                         String tripId,
                         String itemId,
@@ -316,7 +383,8 @@ public class ItineraryService {
                 long voteCount = cleanupPreview.getVoteCount();
                 long commentCount = cleanupPreview.getCommentCount();
                 long itemVersion = item.getVersion() == null ? 1L : item.getVersion();
-                long collaborationVersion = trip.getCollaborationVersion() == null ? 0L : trip.getCollaborationVersion();
+                long collaborationVersion = trip.getCollaborationVersion() == null ? 0L
+                                : trip.getCollaborationVersion();
                 Instant expiresAt = Instant.now().plus(Duration.ofMinutes(5));
 
                 String previewToken = previewTokenService.generateItemDeletionToken(
@@ -349,8 +417,8 @@ public class ItineraryService {
                 ObjectId parsedItemId = parseId(itemId);
                 ObjectId actorId = parseId(currentUserId);
 
-                ItineraryPreviewTokenService.ItemDeletionClaims claims =
-                                previewTokenService.parseAndVerifyItemDeletionToken(previewToken);
+                ItineraryPreviewTokenService.ItemDeletionClaims claims = previewTokenService
+                                .parseAndVerifyItemDeletionToken(previewToken);
 
                 if (!claims.actorId().equals(actorId.toHexString())) {
                         throw new ResponseStatusException(

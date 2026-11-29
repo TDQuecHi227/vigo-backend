@@ -3,6 +3,7 @@ package com.vigo_be.modules.itinerary.exception;
 import com.mongodb.MongoException;
 import com.vigo_be.common.dto.ApiResponse;
 import com.vigo_be.modules.itinerary.controller.ItineraryController;
+import com.vigo_be.modules.place.exception.PlaceException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -23,6 +24,17 @@ import com.vigo_be.modules.trip.controller.TripController;
         }
 )
 public class ItineraryExceptionHandler {
+
+    @ExceptionHandler(PlaceException.class)
+    public ResponseEntity<ApiResponse<Void>> handlePlaceException(
+            PlaceException ex
+    ) {
+        return ResponseEntity.status(ex.getStatus())
+                .body(ApiResponse.error(
+                        ex.getCode(),
+                        ex.getMessage()
+                ));
+    }
 
     @ExceptionHandler(ItineraryConflictException.class)
     public ResponseEntity<ApiResponse<Void>> handleConflict(

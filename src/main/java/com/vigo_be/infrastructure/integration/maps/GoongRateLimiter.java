@@ -6,17 +6,17 @@ import java.util.function.LongSupplier;
 
 import org.springframework.stereotype.Component;
 
-/** Shared by all Geoapify calls in this application instance. */
+/** Shared by all Goong API calls in this application instance (~5 req/s). */
 @Component
-public class GeoapifyRateLimiter {
+public class GoongRateLimiter {
     private final Deque<Long> requests = new ArrayDeque<>();
     private final LongSupplier clock;
 
-    public GeoapifyRateLimiter() {
+    public GoongRateLimiter() {
         this(System::nanoTime);
     }
 
-    GeoapifyRateLimiter(LongSupplier clock) {
+    GoongRateLimiter(LongSupplier clock) {
         this.clock = clock;
     }
 
@@ -25,7 +25,9 @@ public class GeoapifyRateLimiter {
         while (!requests.isEmpty() && now - requests.peekFirst() >= 1_000_000_000L) {
             requests.removeFirst();
         }
-        if (requests.size() >= 5) return false;
+        if (requests.size() >= 5) {
+            return false;
+        }
         requests.addLast(now);
         return true;
     }

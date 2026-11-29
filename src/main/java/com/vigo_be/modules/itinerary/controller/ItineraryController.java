@@ -2,6 +2,8 @@ package com.vigo_be.modules.itinerary.controller;
 
 import com.vigo_be.modules.itinerary.dto.response.ItemDeletionPreviewResponse;
 import com.vigo_be.modules.itinerary.dto.response.ItineraryResponse;
+import com.vigo_be.modules.itinerary.dto.response.RouteResponse;
+import com.vigo_be.modules.itinerary.service.ItineraryRouteService;
 import com.vigo_be.modules.itinerary.service.ItineraryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
@@ -27,6 +29,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 public class ItineraryController {
 
         private final ItineraryService itineraryService;
+        private final ItineraryRouteService itineraryRouteService;
 
         @GetMapping
         public ItineraryResponse getItinerary(
@@ -37,6 +40,19 @@ public class ItineraryController {
                 return itineraryService.getItinerary(
                                 tripId,
                                 currentUserId);
+        }
+
+        @GetMapping("/days/{dayNumber}/route")
+        public RouteResponse getDayRoute(
+                        @PathVariable String tripId,
+                        @PathVariable int dayNumber,
+                        @RequestParam(name = "vehicle", defaultValue = "car") String vehicle,
+                        Authentication authentication) {
+                return itineraryRouteService.getDayRoute(
+                                tripId,
+                                dayNumber,
+                                vehicle,
+                                authentication.getName());
         }
 
         @PostMapping("/days/{dayId}/items")
@@ -67,6 +83,19 @@ public class ItineraryController {
                                 itemId,
                                 authentication.getName(),
                                 request);
+        }
+
+        @DeleteMapping("/items/{itemId}/place")
+        public ItineraryItemResponse removePlace(
+                        @PathVariable String tripId,
+                        @PathVariable String itemId,
+                        @RequestParam(name = "expectedVersion", required = false) Long expectedVersion,
+                        Authentication authentication) {
+                return itineraryService.removePlace(
+                                tripId,
+                                itemId,
+                                expectedVersion,
+                                authentication.getName());
         }
 
         @PostMapping("/items/{itemId}/deletion-preview")

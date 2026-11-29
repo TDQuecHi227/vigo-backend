@@ -59,7 +59,6 @@ public class TripItineraryWriteRepository {
                 Update update = new Update()
                         .set("name", trip.getName())
                         .set("destination", trip.getDestination())
-                        .set("areaId", trip.getAreaId())
                         .set("latitude", trip.getLatitude())
                         .set("longitude", trip.getLongitude())
                         .set("startDate", trip.getStartDate())
