@@ -24,20 +24,36 @@ public class PlaceWriteRepository {
 
     /** The compound unique index keeps a single internal ID for a provider identity. */
     public Place resolve(Place selected, Instant now) {
-        Query query = Query.query(Criteria.where("provider").is(PlaceProvider.GEOAPIFY)
+        PlaceProvider provider = selected.getProvider() != null
+                ? selected.getProvider()
+                : PlaceProvider.GOONG;
+        Query query = Query.query(Criteria.where("provider").is(provider)
                 .and("externalPlaceId").is(selected.getExternalPlaceId()));
         Update update = new Update().setOnInsert("_id", new ObjectId())
-                .set("provider", PlaceProvider.GEOAPIFY).set("externalPlaceId", selected.getExternalPlaceId())
-                .set("name", selected.getName()).set("address", selected.getAddress())
-                .set("latitude", selected.getLatitude()).set("longitude", selected.getLongitude())
-                .set("categories", selected.getCategories()).set("sourceAttribution", selected.getSourceAttribution())
-                .set("sourceUrl", selected.getSourceUrl()).set("updatedAt", now);
+                .set("provider", provider)
+                .set("externalPlaceId", selected.getExternalPlaceId())
+                .set("name", selected.getName())
+                .set("address", selected.getAddress())
+                .set("latitude", selected.getLatitude())
+                .set("longitude", selected.getLongitude())
+                .set("categories", selected.getCategories())
+                .set("rating", selected.getRating())
+                .set("priceLevel", selected.getPriceLevel())
+                .set("imageUrl", selected.getImageUrl())
+                .set("phone", selected.getPhone())
+                .set("website", selected.getWebsite())
+                .set("openingHours", selected.getOpeningHours())
+                .set("sourceAttribution", selected.getSourceAttribution())
+                .set("sourceUrl", selected.getSourceUrl())
+                .set("updatedAt", now);
         try {
             Place result = mongo.findAndModify(query, update,
                     FindAndModifyOptions.options().upsert(true).returnNew(true), Place.class);
-            if (result != null) return result;
+            if (result != null) {
+                return result;
+            }
         } catch (DuplicateKeyException ex) {
-            return places.findByProviderAndExternalPlaceId(PlaceProvider.GEOAPIFY, selected.getExternalPlaceId())
+            return places.findByProviderAndExternalPlaceId(provider, selected.getExternalPlaceId())
                     .orElseThrow(this::busy);
         }
         throw busy();

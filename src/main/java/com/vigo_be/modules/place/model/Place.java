@@ -40,6 +40,7 @@ public class Place {
     private Instant updatedAt;
 
     public enum PlaceProvider {
-        GEOAPIFY
+        GOONG,
+        VIGO_CURATED
     }
 }

@@ -1,13 +1,10 @@
 package com.vigo_be.modules.place.service;
 
-import java.net.URI;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.LinkedHashSet;
 
-import com.vigo_be.infrastructure.integration.maps.GeoapifyClient;
-import com.vigo_be.infrastructure.integration.maps.GeoapifyResponse;
+import com.vigo_be.infrastructure.integration.maps.GoongClient;
+import com.vigo_be.infrastructure.integration.maps.GoongResponse;
 import com.vigo_be.modules.place.dto.request.PlaceSearchRequest;
 import com.vigo_be.modules.place.dto.response.PlaceDestinationsResponse;
 import com.vigo_be.modules.place.dto.response.PlaceSearchResponse;
@@ -26,12 +23,12 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class PlaceService {
+    private static final String GOONG_ATTRIBUTION_TEXT = "Powered by Goong Maps";
+    private static final String GOONG_ATTRIBUTION_URL = "https://goong.io/";
     private static final List<PlaceSearchResponse.Attribution> BASE_ATTRIBUTIONS = List.of(
-            new PlaceSearchResponse.Attribution("Powered by Geoapify", "https://www.geoapify.com/"),
-            new PlaceSearchResponse.Attribution("© OpenStreetMap contributors",
-                    "https://www.openstreetmap.org/copyright"));
+            new PlaceSearchResponse.Attribution(GOONG_ATTRIBUTION_TEXT, GOONG_ATTRIBUTION_URL));
 
-    private final GeoapifyClient geoapify;
+    private final GoongClient goong;
     private final PlaceRepository places;
     private final PlaceWriteRepository writes;
     private final Validator validator;
@@ -41,31 +38,32 @@ public class PlaceService {
         if (normalized.isEmpty() || normalized.length() > 200) {
             throw PlaceException.invalid("Tên điểm đến phải có từ 1 đến 200 ký tự.");
         }
-        List<GeoapifyResponse.Properties> matches = geoapify.destinations(normalized).features().stream()
-                .map(this::properties).toList();
-        List<PlaceDestinationsResponse.Destination> results = matches.stream()
-                .map(value -> new PlaceDestinationsResponse.Destination(value.placeId(),
-                        name(value), value.formatted(), value.lat(), value.lon()))
+        GoongResponse.GeocodeResponse response = goong.destinations(normalized);
+        List<PlaceDestinationsResponse.Destination> results = response.results().stream()
+                .filter(this::hasValidDestination)
+                .map(this::toDestination)
                 .toList();
-        var sources = new LinkedHashSet<>(BASE_ATTRIBUTIONS);
-        for (var value : matches) {
-            if (value.datasource() != null)
-                sources.addAll(attributions(value.datasource().attribution(), value.datasource().url()));
-        }
-        return new PlaceDestinationsResponse(results, List.copyOf(sources));
+        return new PlaceDestinationsResponse(results, BASE_ATTRIBUTIONS);
     }
 
     public PlaceSearchResponse search(PlaceSearchRequest request) {
         if (request == null || !validator.validate(request).isEmpty()) {
-            throw PlaceException.invalid("Chọn khu vực hoặc tọa độ và các tham số tìm kiếm hợp lệ.");
+            throw PlaceException.invalid("Tham số tìm kiếm địa điểm không hợp lệ.");
         }
-        List<PlaceSearchResponse.Result> results = geoapify.search(request).features().stream()
-                .map(this::properties).map(this::toSearchResult).toList();
-        // A candidate offset does not guarantee that another page contains matches.
-        Integer nextOffset = results.size() == request.limit() && request.offset() + request.limit() <= 10000
-                ? request.offset() + request.limit()
-                : null;
-        return new PlaceSearchResponse(results, request.offset(), request.limit(), nextOffset);
+        String input = request.q().isBlank()
+                ? request.category().defaultKeyword()
+                : request.q();
+        GoongResponse.AutocompleteResponse response = goong.autocomplete(
+                input,
+                request.latitude(),
+                request.longitude(),
+                request.radiusMeters(),
+                request.limit());
+        List<PlaceSearchResponse.Result> results = response.predictions().stream()
+                .filter(prediction -> prediction != null && !text(prediction.placeId()).isEmpty())
+                .map(this::toSearchResult)
+                .toList();
+        return new PlaceSearchResponse(results, 0, request.limit(), null);
     }
 
     public ResolvedPlaceResponse resolve(String externalPlaceId) {
@@ -73,106 +71,111 @@ public class PlaceService {
         if (id.length() < 2 || id.length() > 2048) {
             throw PlaceException.invalid("ID địa điểm không hợp lệ.");
         }
-        List<GeoapifyResponse.Properties> detailProps = geoapify.details(id).features().stream()
-                .map(this::properties)
-                .toList();
-        GeoapifyResponse.Properties selected = detailProps.stream()
-                .filter(value -> "details".equals(value.featureType()) && id.equals(value.placeId()))
-                .findFirst()
-                .or(() -> detailProps.stream()
-                        .filter(value -> "details".equals(value.featureType()))
-                        .findFirst())
-                .orElseThrow(() -> new PlaceException(HttpStatus.NOT_FOUND, "PLACE_NOT_FOUND",
-                        "Không tìm thấy địa điểm đã chọn. Vui lòng tìm kiếm lại."));
-        // Persist only provider-verified metadata; the client supplies just the
-        // external ID.
-        Place place = new Place();
-        place.setProvider(PlaceProvider.GEOAPIFY);
-        place.setExternalPlaceId(selected.placeId());
-        place.setName(name(selected));
-        place.setAddress(selected.formatted());
-        place.setLatitude(selected.lat());
-        place.setLongitude(selected.lon());
-        place.setCategories(selected.categories());
-        if (selected.datasource() != null) {
-            place.setSourceAttribution(selected.datasource().attribution());
-            place.setSourceUrl(safeUrl(selected.datasource().url()));
+        GoongResponse.PlaceDetailResponse response = goong.details(id);
+        GoongResponse.PlaceDetailResult detail = response.result();
+        if (detail == null) {
+            throw new PlaceException(HttpStatus.NOT_FOUND, "PLACE_NOT_FOUND",
+                    "Không tìm thấy địa điểm đã chọn. Vui lòng tìm kiếm lại.");
         }
+        String resolvedId = text(detail.placeId());
+        GoongResponse.Location location = detail.geometry() == null ? null : detail.geometry().location();
+        if (resolvedId.length() < 2 || resolvedId.length() > 2048 || !isValidCoordinates(location)) {
+            throw new PlaceException(HttpStatus.BAD_GATEWAY, "PLACES_INVALID_RESPONSE",
+                    "Dịch vụ địa điểm trả về định danh hoặc tọa độ không hợp lệ.");
+        }
+
+        Place place = new Place();
+        place.setProvider(PlaceProvider.GOONG);
+        place.setExternalPlaceId(resolvedId);
+        place.setName(firstNonBlank(detail.name(), detail.formattedAddress()));
+        place.setAddress(text(detail.formattedAddress()).isEmpty() ? null : detail.formattedAddress().strip());
+        place.setLatitude(location.lat());
+        place.setLongitude(location.lng());
+        place.setCategories(detail.types());
+        place.setRating(detail.rating());
+        place.setPriceLevel(detail.priceLevel());
+        place.setPhone(detail.formattedPhoneNumber());
+        place.setWebsite(detail.website());
+        place.setOpeningHours(detail.openingHours());
+        place.setSourceAttribution(GOONG_ATTRIBUTION_TEXT);
+        place.setSourceUrl(GOONG_ATTRIBUTION_URL);
         return toResolvedResponse(writes.resolve(place, Instant.now()));
     }
 
     public ResolvedPlaceResponse getSelectedPlace(String placeId) {
-        if (placeId == null || !ObjectId.isValid(placeId))
+        if (placeId == null || !ObjectId.isValid(placeId)) {
             throw PlaceException.invalid("ID nội bộ không hợp lệ.");
-        Place place = places.findByIdAndProvider(new ObjectId(placeId), PlaceProvider.GEOAPIFY)
-                .orElseThrow(
-                        () -> new PlaceException(HttpStatus.NOT_FOUND, "PLACE_NOT_FOUND", "Không tìm thấy địa điểm."));
+        }
+        Place place = places.findById(new ObjectId(placeId))
+                .orElseThrow(() -> new PlaceException(HttpStatus.NOT_FOUND, "PLACE_NOT_FOUND",
+                        "Không tìm thấy địa điểm."));
         return toResolvedResponse(place);
     }
 
-    private GeoapifyResponse.Properties properties(GeoapifyResponse.Feature feature) {
-        GeoapifyResponse.Properties value = feature == null ? null : feature.properties();
-        if (value == null || value.placeId() == null || value.placeId().isBlank()
-                || value.placeId().length() < 2 || value.placeId().length() > 2048
-                || value.lat() == null || !Double.isFinite(value.lat()) || Math.abs(value.lat()) > 90
-                || value.lon() == null || !Double.isFinite(value.lon()) || Math.abs(value.lon()) > 180) {
-            throw new PlaceException(HttpStatus.BAD_GATEWAY, "PLACES_INVALID_RESPONSE",
-                    "Dịch vụ địa điểm trả về định danh hoặc tọa độ không hợp lệ.");
-        }
-        return value;
+    private boolean hasValidDestination(GoongResponse.GeocodeResult result) {
+        return result != null
+                && result.geometry() != null
+                && isValidCoordinates(result.geometry().location())
+                && (!text(result.formattedAddress()).isEmpty() || !text(result.name()).isEmpty());
     }
 
-    private PlaceSearchResponse.Result toSearchResult(GeoapifyResponse.Properties value) {
-        String attribution = value.datasource() == null ? null : value.datasource().attribution();
-        String sourceUrl = value.datasource() == null ? null : value.datasource().url();
-        return new PlaceSearchResponse.Result(PlaceProvider.GEOAPIFY, value.placeId(), name(value), value.formatted(),
-                value.lat(), value.lon(), mapUri(value.lat(), value.lon()), value.categories(),
-                attributions(attribution, sourceUrl));
+    private PlaceDestinationsResponse.Destination toDestination(GoongResponse.GeocodeResult result) {
+        GoongResponse.Location location = result.geometry().location();
+        String name = firstNonBlank(result.name(), result.formattedAddress());
+        String address = text(result.formattedAddress()).isEmpty() ? name : result.formattedAddress().strip();
+        String externalId = text(result.placeId()).isEmpty() ? null : result.placeId().strip();
+        return new PlaceDestinationsResponse.Destination(externalId, name, address, location.lat(), location.lng());
+    }
+
+    private PlaceSearchResponse.Result toSearchResult(GoongResponse.Prediction prediction) {
+        String mainText = prediction.structuredFormatting() == null
+                ? null
+                : prediction.structuredFormatting().mainText();
+        String name = firstNonBlank(mainText, prediction.description());
+        String address = text(prediction.description()).isEmpty() ? name : prediction.description().strip();
+        return new PlaceSearchResponse.Result(
+                PlaceProvider.GOONG,
+                prediction.placeId().strip(),
+                name,
+                address,
+                null,
+                null,
+                null,
+                prediction.types(),
+                BASE_ATTRIBUTIONS);
     }
 
     private ResolvedPlaceResponse toResolvedResponse(Place place) {
-        PlaceSearchResponse.Result result = new PlaceSearchResponse.Result(PlaceProvider.GEOAPIFY,
-                place.getExternalPlaceId(), place.getName(), place.getAddress(), place.getLatitude(),
+        List<String> categories = place.getCategories() == null ? List.of() : List.copyOf(place.getCategories());
+        return new ResolvedPlaceResponse(
+                place.getId() == null ? null : place.getId().toHexString(),
+                place.getExternalPlaceId(),
+                place.getProvider(),
+                place.getName(),
+                place.getAddress(),
+                place.getLatitude(),
                 place.getLongitude(),
-                mapUri(place.getLatitude(), place.getLongitude()),
-                place.getCategories() == null ? List.of() : List.copyOf(place.getCategories()),
-                attributions(place.getSourceAttribution(), place.getSourceUrl()));
-        return new ResolvedPlaceResponse(place.getId().toHexString(), result, place.getUpdatedAt());
+                categories,
+                place.getPriceLevel(),
+                place.getRating(),
+                place.getImageUrl(),
+                place.getOpeningHours(),
+                place.getUpdatedAt());
     }
 
-    private List<PlaceSearchResponse.Attribution> attributions(String text, String sourceUrl) {
-        List<PlaceSearchResponse.Attribution> result = new ArrayList<>(BASE_ATTRIBUTIONS);
-        String url = safeUrl(sourceUrl);
-        if (text != null && !text.isBlank() && result.stream().noneMatch(value -> value.provider().equals(text)
-                || (url != null && url.equals(value.providerUri())))) {
-            result.add(new PlaceSearchResponse.Attribution(text, url));
+    private boolean isValidCoordinates(GoongResponse.Location location) {
+        return location != null
+                && location.lat() != null && Double.isFinite(location.lat()) && Math.abs(location.lat()) <= 90
+                && location.lng() != null && Double.isFinite(location.lng()) && Math.abs(location.lng()) <= 180;
+    }
+
+    private String firstNonBlank(String primary, String fallback) {
+        String first = text(primary);
+        if (!first.isEmpty()) {
+            return first;
         }
-        return List.copyOf(result);
-    }
-
-    private String name(GeoapifyResponse.Properties value) {
-        if (value.name() != null && !value.name().isBlank())
-            return value.name();
-        return value.addressLine1() == null ? value.formatted() : value.addressLine1();
-    }
-
-    private String mapUri(Double latitude, Double longitude) {
-        if (latitude == null || longitude == null)
-            return null;
-        return "https://www.openstreetmap.org/?mlat=" + latitude + "&mlon=" + longitude
-                + "#map=16/" + latitude + "/" + longitude;
-    }
-
-    private String safeUrl(String value) {
-        if (value == null)
-            return null;
-        try {
-            URI uri = URI.create(value);
-            return ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
-                    && uri.getHost() != null && uri.getUserInfo() == null ? uri.toASCIIString() : null;
-        } catch (IllegalArgumentException ex) {
-            return null;
-        }
+        String second = text(fallback);
+        return second.isEmpty() ? null : second;
     }
 
     private String text(String value) {

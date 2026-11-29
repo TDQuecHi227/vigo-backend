@@ -23,7 +23,6 @@ public class CreateTripRequest {
     @NotBlank(message = "Destination is required")
     private String destination;
 
-    private String areaId;
     private Double latitude;
     private Double longitude;
 
