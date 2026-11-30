@@ -5,6 +5,7 @@ import com.vigo_be.modules.auth.dto.AuthResponse;
 import com.vigo_be.modules.auth.dto.LoginRequest;
 import com.vigo_be.modules.auth.dto.RegisterRequest;
 import com.vigo_be.modules.auth.security.AuthPrincipal;
+import com.vigo_be.modules.auth.security.GoogleOAuthCodeStore;
 import com.vigo_be.modules.auth.service.AuthService;
 import com.vigo_be.modules.auth.service.LocalAuthService;
 import jakarta.validation.Valid;
@@ -25,6 +26,7 @@ import java.util.List;
 public class AuthController {
     private final AuthService auth;
     private final LocalAuthService localAuth;
+    private final GoogleOAuthCodeStore googleCodes;
 
     @PostMapping("/register")
     public ResponseEntity<ApiResponse<AuthResponse.UserInfo>> register(@Valid @RequestBody RegisterRequest request) {
@@ -47,6 +49,11 @@ public class AuthController {
     @PostMapping("/refresh")
     public ApiResponse<AuthResponse> refresh(@Valid @RequestBody RefreshRequest request) {
         return ApiResponse.ok("Đã làm mới token", auth.refresh(request.refreshToken()));
+    }
+
+    @PostMapping("/google/exchange")
+    public ApiResponse<AuthResponse> exchangeGoogleCode(@Valid @RequestBody GoogleExchangeRequest request) {
+        return ApiResponse.ok("Đăng nhập Google thành công", googleCodes.consume(request.code()));
     }
 
     @GetMapping("/sessions")
@@ -77,5 +84,6 @@ public class AuthController {
     }
 
     public record RefreshRequest(@NotBlank @Size(max = 512) String refreshToken) { }
+    public record GoogleExchangeRequest(@NotBlank @Size(max = 128) String code) { }
     public record SessionInfo(String id, String deviceName, Instant createdAt, Instant lastUsedAt, boolean current) { }
 }
