@@ -3,7 +3,7 @@ package com.vigo_be.infrastructure.config;
 import com.vigo_be.common.dto.ApiResponse;
 import com.vigo_be.infrastructure.sse.SseDispatchAuthorization;
 import com.vigo_be.modules.auth.security.GoogleLoginHandler;
-import com.vigo_be.modules.auth.security.GooglePopupResponse;
+import com.vigo_be.modules.auth.security.GoogleOAuthCodeStore;
 import com.vigo_be.infrastructure.security.JwtAuthenticationFilter;
 import com.vigo_be.infrastructure.security.OAuthCookieRepository;
 import com.vigo_be.infrastructure.web.JsonResponseWriter;
@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
@@ -49,7 +50,7 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http, AuthService auth, JsonResponseWriter json,
                                             @Qualifier("corsConfigurationSource") CorsConfigurationSource cors,
                                             ClientRegistrationRepository clients,
-                                            OAuthCookieRepository cookies, GoogleLoginHandler google, GooglePopupResponse popup,
+                                            OAuthCookieRepository cookies, GoogleLoginHandler google, GoogleOAuthCodeStore googleCodes,
                                             @Value("${app.auth.google.enabled:${app.auth.dev-token-response:false}}") boolean googleEnabled) throws Exception {
         var noContext = new NullSecurityContextRepository();
         http.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -63,6 +64,7 @@ public class SecurityConfig {
                         .requestMatchers(SseDispatchAuthorization::isAuthorizedAsyncDispatch).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login", "/auth/refresh",
+                                "/auth/google/exchange",
                                 "/auth/verify-email", "/auth/resend-verification", "/auth/forgot-password", "/auth/reset-password").permitAll()
                         .requestMatchers("/oauth2/**", "/login/oauth2/**")
                         .access((authentication, context) -> new AuthorizationDecision(googleEnabled))
@@ -73,7 +75,9 @@ public class SecurityConfig {
                             String accept = req.getHeader("Accept");
                             if ((path.startsWith("/oauth2/") || path.startsWith("/login/oauth2/"))
                                     && accept != null && accept.contains("text/html")) {
-                                popup.write(res, 401, ApiResponse.error("GOOGLE_LOGIN_UNAVAILABLE", "Đăng nhập Google hiện chưa được bật. Vui lòng dùng email hoặc thử lại sau."));
+                                String code = googleCodes.issueError(HttpStatus.UNAUTHORIZED, "GOOGLE_LOGIN_UNAVAILABLE",
+                                        "Đăng nhập Google hiện chưa được bật. Vui lòng dùng email hoặc thử lại sau.");
+                                res.sendRedirect(googleCodes.callbackUrl(code));
                             } else json.write(res, 401, ApiResponse.error("UNAUTHORIZED", "Cần đăng nhập bằng JWT"));
                         })
                         .accessDeniedHandler((req, res, ex) -> json.write(res, 403,
