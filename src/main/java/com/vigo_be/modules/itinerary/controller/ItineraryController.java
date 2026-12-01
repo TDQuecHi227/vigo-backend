@@ -13,7 +13,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import java.util.List;
+
 import com.vigo_be.modules.itinerary.dto.request.CreateItineraryItemRequest;
+import com.vigo_be.modules.itinerary.dto.request.MoveItineraryItemRequest;
+import com.vigo_be.modules.itinerary.dto.request.ReorderItineraryItemsRequest;
+import com.vigo_be.modules.itinerary.dto.request.UpdateItineraryItemRequest;
 import com.vigo_be.modules.trip.dto.response.ItineraryItemResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -79,6 +84,32 @@ public class ItineraryController {
                         Authentication authentication,
                         @Valid @RequestBody UpdateItineraryItemRequest request) {
                 return itineraryService.updateItem(
+                                tripId,
+                                itemId,
+                                authentication.getName(),
+                                request);
+        }
+
+        @PatchMapping("/days/{dayId}/items/reorder")
+        public List<ItineraryItemResponse> reorderItems(
+                        @PathVariable String tripId,
+                        @PathVariable String dayId,
+                        Authentication authentication,
+                        @Valid @RequestBody ReorderItineraryItemsRequest request) {
+                return itineraryService.reorderItems(
+                                tripId,
+                                dayId,
+                                authentication.getName(),
+                                request);
+        }
+
+        @PatchMapping("/items/{itemId}/move")
+        public ItineraryItemResponse moveItem(
+                        @PathVariable String tripId,
+                        @PathVariable String itemId,
+                        Authentication authentication,
+                        @Valid @RequestBody MoveItineraryItemRequest request) {
+                return itineraryService.moveItem(
                                 tripId,
                                 itemId,
                                 authentication.getName(),
