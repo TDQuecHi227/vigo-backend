@@ -31,7 +31,18 @@ public record UpdateItineraryItemRequest(
         String endTime,
 
         @Size(max = 2000, message = "Ghi chú tối đa 2000 ký tự")
-        String note
+        String note,
+
+        Boolean flexible
 
 ) {
+        public UpdateItineraryItemRequest(
+                Long expectedVersion,
+                String title,
+                String startTime,
+                String endTime,
+                String note
+        ) {
+                this(expectedVersion, title, startTime, endTime, note, null);
+        }
 }

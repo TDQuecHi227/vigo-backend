@@ -139,11 +139,14 @@ public class ItineraryService {
                                 request.startTime(),
                                 request.endTime());
 
+                boolean isFlexible = Boolean.TRUE.equals(request.flexible());
+
                 itinerarySchedule.validateNoOverlap(
                                 days,
                                 trip.getEndDate(),
                                 candidate,
-                                null);
+                                null,
+                                isFlexible);
 
                 Instant now = Instant.now();
 
@@ -153,6 +156,7 @@ public class ItineraryService {
                 item.setStartTime(request.startTime());
                 item.setEndTime(request.endTime());
                 item.setNote(request.note() == null ? "" : request.note());
+                item.setFlexible(isFlexible);
                 item.setVersion(1L);
                 item.setUpdatedAt(now);
 
@@ -247,11 +251,16 @@ public class ItineraryService {
                                 startTime,
                                 endTime);
 
+                boolean isFlexible = request.flexible() != null
+                                ? Boolean.TRUE.equals(request.flexible())
+                                : Boolean.TRUE.equals(item.getFlexible());
+
                 itinerarySchedule.validateNoOverlap(
                                 trip.getItineraryDays(),
                                 trip.getEndDate(),
                                 candidate,
-                                item.getId());
+                                item.getId(),
+                                isFlexible);
 
                 Instant now = Instant.now();
 
@@ -265,6 +274,7 @@ public class ItineraryService {
 
                 item.setStartTime(startTime);
                 item.setEndTime(endTime);
+                item.setFlexible(isFlexible);
                 item.setVersion(item.getVersion() + 1);
                 item.setUpdatedAt(now);
 
