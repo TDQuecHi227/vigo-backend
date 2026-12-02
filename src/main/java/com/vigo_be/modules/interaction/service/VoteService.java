@@ -139,7 +139,7 @@ public class VoteService {
         ballots.add(ballot);
         Vote updated = requireUpdated(voteWrites.replaceBallots(vote, request.getExpectedVersion(), ballots, now));
         VoteResponse response = views.toResponse(updated, updatedRoot(updated, context.getRoot()), actorId, now);
-        publishVoteEvent(updated, TripEvent.Action.BALLOT_CHANGED);
+        publishVoteEvent(updated, TripEvent.Action.BALLOT_CHANGED, actorId);
         return response;
     }
 
@@ -164,7 +164,7 @@ public class VoteService {
         Instant now = Instant.now();
         requireOpen(vote, now);
         Vote updated = requireUpdated(voteWrites.replaceBallots(vote, expectedVersion, ballots, now));
-        publishVoteEvent(updated, TripEvent.Action.BALLOT_WITHDRAWN);
+        publishVoteEvent(updated, TripEvent.Action.BALLOT_WITHDRAWN, actorId);
     }
 
     @Transactional(transactionManager = "mongoTransactionManager")
@@ -186,7 +186,7 @@ public class VoteService {
 
         Vote updated = requireUpdated(voteWrites.updateDeadline(vote, request.getExpectedVersion(), request.getExpiresAt(), now));
         VoteResponse response = views.toResponse(updated, updatedRoot(updated, context.getRoot()), actorId, now);
-        publishVoteEvent(updated, TripEvent.Action.DEADLINE_CHANGED);
+        publishVoteEvent(updated, TripEvent.Action.DEADLINE_CHANGED, actorId);
         return response;
     }
 
@@ -231,7 +231,7 @@ public class VoteService {
 
         VoteResponse response = views.toResponse(vote, vote, actorId, now);
         votes.insert(vote);
-        publishVoteEvent(vote, TripEvent.Action.OPTION_ADDED);
+        publishVoteEvent(vote, TripEvent.Action.OPTION_ADDED, actorId);
         return new AddVoteOptionResult(response, true);
     }
 
@@ -253,7 +253,7 @@ public class VoteService {
         }
         Vote updated = requireUpdated(voteWrites.addOption(vote, request.getExpectedVersion(), newOption(placeId), now));
         VoteResponse response = views.toResponse(updated, updatedRoot(updated, root), actorId, now);
-        publishVoteEvent(updated, TripEvent.Action.OPTION_ADDED);
+        publishVoteEvent(updated, TripEvent.Action.OPTION_ADDED, actorId);
         return new AddVoteOptionResult(response, false);
     }
 
@@ -377,10 +377,11 @@ public class VoteService {
                 "Hoạt động đã có địa điểm. Organizer cần mở chu kỳ Vote chọn lại.");
     }
 
-    private void publishVoteEvent(Vote vote, TripEvent.Action action) {
+    private void publishVoteEvent(Vote vote, TripEvent.Action action, ObjectId actorId) {
         TripEvent event = new TripEvent(UUID.randomUUID().toString(), TripEvent.EventType.VOTE_UPDATED,
                 vote.getTripId().toHexString(), vote.getId().toHexString(), vote.getItemId().toHexString(),
-                action, vote.getVersion(), Instant.now(), List.of(), List.of(vote.getItemId().toHexString()), List.of());
+                action, vote.getVersion(), Instant.now(), List.of(), List.of(vote.getItemId().toHexString()),
+                List.of(), null, actorId.toHexString());
         events.publishAfterCommit(event);
     }
 
