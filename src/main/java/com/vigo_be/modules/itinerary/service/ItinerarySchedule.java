@@ -5,7 +5,10 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 import com.vigo_be.modules.trip.model.embedded.ItineraryDay;
 import org.bson.types.ObjectId;
@@ -227,5 +230,141 @@ public class ItinerarySchedule {
                 }
             }
         }
+    }
+
+    /**
+     * Tính lại khung giờ cho các hoạt động cố định sau khi kéo-thả đổi thứ tự trong ngày:
+     * giữ nguyên thời lượng từng hoạt động và khoảng nghỉ giữa các chặng; fallback hoán đổi slot nếu chạm biên.
+     */
+    public Set<ObjectId> recalculateTimesAfterReorder(
+            List<ItineraryItem> oldOrderedItems,
+            List<ItineraryItem> newOrderedItems,
+            Instant dayDate,
+            Instant tripEndDate,
+            List<ItineraryDay> allDays,
+            ObjectId currentDayId
+    ) {
+        Set<ObjectId> changedIds = new HashSet<>();
+        if (oldOrderedItems == null || newOrderedItems == null) {
+            return changedIds;
+        }
+
+        List<ItineraryItem> oldFixed = oldOrderedItems.stream()
+                .filter(it -> !Boolean.TRUE.equals(it.getFlexible()) && isValidHhMm(it.getStartTime()) && isValidHhMm(it.getEndTime()))
+                .toList();
+        List<ItineraryItem> newFixed = newOrderedItems.stream()
+                .filter(it -> !Boolean.TRUE.equals(it.getFlexible()) && isValidHhMm(it.getStartTime()) && isValidHhMm(it.getEndTime()))
+                .toList();
+
+        if (oldFixed.size() < 2 || oldFixed.size() != newFixed.size()) {
+            return changedIds;
+        }
+
+        List<String> origStarts = oldFixed.stream().map(ItineraryItem::getStartTime).toList();
+        List<String> origEnds = oldFixed.stream().map(ItineraryItem::getEndTime).toList();
+
+        int[] oldStartMins = new int[oldFixed.size()];
+        int[] oldEndMins = new int[oldFixed.size()];
+        for (int i = 0; i < oldFixed.size(); i++) {
+            oldStartMins[i] = toMinutes(origStarts.get(i));
+            int e = toMinutes(origEnds.get(i));
+            oldEndMins[i] = e > oldStartMins[i] ? e : e + 1440;
+        }
+
+        int[] gaps = new int[oldFixed.size() - 1];
+        for (int i = 0; i < oldFixed.size() - 1; i++) {
+            gaps[i] = Math.max(0, oldStartMins[i + 1] - oldEndMins[i]);
+        }
+
+        String[] computedStarts = new String[newFixed.size()];
+        String[] computedEnds = new String[newFixed.size()];
+        boolean useFallback = false;
+
+        int cursor = oldStartMins[0];
+        for (int i = 0; i < newFixed.size(); i++) {
+            ItineraryItem item = newFixed.get(i);
+            int s = toMinutes(item.getStartTime());
+            int e = toMinutes(item.getEndTime());
+            int duration = e > s ? (e - s) : (e + 1440 - s);
+
+            if (cursor >= 1440) {
+                useFallback = true;
+                break;
+            }
+            int newEnd = cursor + duration;
+            computedStarts[i] = formatMinutes(cursor);
+            computedEnds[i] = formatMinutes(newEnd % 1440);
+
+            if (i < gaps.length) {
+                cursor = newEnd + gaps[i];
+            }
+        }
+
+        if (!useFallback && dayDate != null && tripEndDate != null) {
+            try {
+                for (int i = 0; i < newFixed.size(); i++) {
+                    TimeRange range = resolveTimeRange(dayDate, tripEndDate, computedStarts[i], computedEnds[i]);
+                    if (allDays != null) {
+                        for (ItineraryDay otherDay : allDays) {
+                            if (Objects.equals(otherDay.getId(), currentDayId) || otherDay.getItems() == null) {
+                                continue;
+                            }
+                            for (ItineraryItem otherItem : otherDay.getItems()) {
+                                if (Boolean.TRUE.equals(otherItem.getFlexible())
+                                        || !isValidHhMm(otherItem.getStartTime())
+                                        || !isValidHhMm(otherItem.getEndTime())) {
+                                    continue;
+                                }
+                                TimeRange existing = resolveTimeRange(
+                                        otherDay.getDate(),
+                                        tripEndDate,
+                                        otherItem.getStartTime(),
+                                        otherItem.getEndTime()
+                                );
+                                if (range.start().isBefore(existing.end()) && existing.start().isBefore(range.end())) {
+                                    useFallback = true;
+                                    break;
+                                }
+                            }
+                            if (useFallback) break;
+                        }
+                    }
+                    if (useFallback) break;
+                }
+            } catch (RuntimeException ex) {
+                useFallback = true;
+            }
+        }
+
+        for (int i = 0; i < newFixed.size(); i++) {
+            ItineraryItem item = newFixed.get(i);
+            String targetStart = useFallback ? origStarts.get(i) : computedStarts[i];
+            String targetEnd = useFallback ? origEnds.get(i) : computedEnds[i];
+
+            if (!Objects.equals(item.getStartTime(), targetStart)
+                    || !Objects.equals(item.getEndTime(), targetEnd)) {
+                item.setStartTime(targetStart);
+                item.setEndTime(targetEnd);
+                if (item.getId() != null) {
+                    changedIds.add(item.getId());
+                }
+            }
+        }
+
+        return changedIds;
+    }
+
+    private boolean isValidHhMm(String value) {
+        return value != null && value.matches("([01][0-9]|2[0-3]):[0-5][0-9]");
+    }
+
+    private int toMinutes(String hhmm) {
+        LocalTime time = LocalTime.parse(hhmm);
+        return time.getHour() * 60 + time.getMinute();
+    }
+
+    private String formatMinutes(int totalMinutes) {
+        int normalized = ((totalMinutes % 1440) + 1440) % 1440;
+        return String.format("%02d:%02d", normalized / 60, normalized % 60);
     }
 }
