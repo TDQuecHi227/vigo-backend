@@ -120,7 +120,8 @@ public class TripPhotoService {
         try {
             photos.insert(photo);
         } catch (DataAccessException ex) {
-            // The image is external to MongoDB, so remove it if metadata could not be saved.
+            // The image is external to MongoDB, so remove it if metadata could not be
+            // saved.
             deleteUploadedAsset(publicId);
             throw ex;
         }
@@ -135,7 +136,7 @@ public class TripPhotoService {
         ObjectId actorId = parseId(currentUserId, "userId");
         TripMember member = requireMember(parsedTripId, actorId);
         TripPhoto photo = photos.findByIdAndTripIdAndItineraryItemId(
-                        parsedPhotoId, parsedTripId, parsedItemId)
+                parsedPhotoId, parsedTripId, parsedItemId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Không tìm thấy ảnh trong hoạt động này."));
 
@@ -292,7 +293,8 @@ public class TripPhotoService {
                     "resource_type", "image",
                     "type", "authenticated"));
         } catch (Exception ignored) {
-            // Keep the original failure; the orphaned public ID can be cleaned from Cloudinary later.
+            // Keep the original failure; the orphaned public ID can be cleaned from
+            // Cloudinary later.
         }
     }
 

@@ -64,8 +64,8 @@ public class NotificationService {
 
     /** Entry point for modules such as Finance to create an in-app notification. */
     public void createForUser(ObjectId userId, ObjectId tripId, String eventId,
-                              NotificationType type, String message,
-                              String entityType, ObjectId entityId) {
+            NotificationType type, String message,
+            String entityType, ObjectId entityId) {
         if (eventId != null && notifications.existsByEventIdAndUserId(eventId, userId)) {
             return;
         }
@@ -93,7 +93,8 @@ public class NotificationService {
             return;
         }
         ObjectId actorId = event.getActorUserId() != null && ObjectId.isValid(event.getActorUserId())
-                ? new ObjectId(event.getActorUserId()) : null;
+                ? new ObjectId(event.getActorUserId())
+                : null;
         ObjectId tripId = new ObjectId(event.getTripId());
         ObjectId entityId = ObjectId.isValid(event.getEntityId()) ? new ObjectId(event.getEntityId()) : null;
 
@@ -128,6 +129,7 @@ public class NotificationService {
             case MEMBERSHIP_UPDATED -> NotificationType.MEMBER_JOINED;
             case ITINERARY_UPDATED -> NotificationType.ITINERARY_CHANGED;
             case COMMENT_UPDATED, COMMENT_DELETED -> null;
+            case FINANCE_UPDATED -> NotificationType.FINANCE_UPDATED;
         };
     }
 
@@ -139,6 +141,7 @@ public class NotificationService {
             case ITINERARY_UPDATED -> "Lịch trình chuyến đi vừa được cập nhật.";
             case COMMENT_UPDATED -> "Bình luận trong chuyến đi vừa được chỉnh sửa.";
             case COMMENT_DELETED -> "Bình luận trong chuyến đi đã bị xóa.";
+            case FINANCE_UPDATED -> "Ngân sách trong huyến đi vừa được cập nhật";
         };
     }
 
