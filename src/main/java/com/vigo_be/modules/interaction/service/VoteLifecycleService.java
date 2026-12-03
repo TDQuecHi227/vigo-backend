@@ -51,7 +51,7 @@ public class VoteLifecycleService {
         }
         requirePending(decision.vote);
         if (decision.vote.getStatus() == Vote.VoteStatus.OPEN) {
-            closeRound(decision.vote, decision.root, Instant.now());
+            closeRound(decision.vote, decision.root, Instant.now(), decision.actor);
         } else {
             settleTie(decision.vote, decision.root, Instant.now());
         }
@@ -67,8 +67,10 @@ public class VoteLifecycleService {
         }
         Vote vote = decision.vote;
         requireClosedPending(vote);
-        // A manual close that originally had ballots can lose them later through revocation.
-        // It follows the shared no-ballot retry rule; only an original zero-ballot manual close bypasses it.
+        // A manual close that originally had ballots can lose them later through
+        // revocation.
+        // It follows the shared no-ballot retry rule; only an original zero-ballot
+        // manual close bypasses it.
         List<VoteBallot> ballots = views.eligibleBallots(vote);
         if (canCancel(vote, ballots) || !ballots.isEmpty()
                 || Boolean.TRUE.equals(decision.root.getNoBallotRetryUsed())) {
@@ -81,13 +83,13 @@ public class VoteLifecycleService {
         vote.setClosedWithoutBallots(null);
         vote.setExpiresAt(request.getExpiresAt());
         saveRoundAndRoot(vote, decision.root, Instant.now());
-        publish(vote, TripEvent.Action.REOPENED);
+        publish(vote, TripEvent.Action.REOPENED, decision.actor);
         return remember(decision, null).getResponse();
     }
 
     @Transactional(transactionManager = "mongoTransactionManager")
     public ConfirmVoteResponse confirm(String tripId, String voteId, String actorId, String key,
-                                       ConfirmVoteRequest request) {
+            ConfirmVoteRequest request) {
         ObjectId optionId = InteractionValidation.parseId(request.getOptionId(), "optionId");
         InteractionValidation.requireExpectedVersion(request.getExpectedItemVersion());
         Decision decision = prepare(tripId, voteId, actorId, key, "confirm", request.getExpectedVersion(),
@@ -121,7 +123,7 @@ public class VoteLifecycleService {
         vote.setSelectedOptionId(optionId);
         decision.root.setReconfirmationRequired(false);
         saveRoundAndRoot(vote, decision.root, Instant.now());
-        publish(vote, TripEvent.Action.CONFIRMED);
+        publish(vote, TripEvent.Action.CONFIRMED, decision.actor);
         ConfirmedItemResponse confirmedItem = new ConfirmedItemResponse(item);
         VoteRequest stored = remember(decision, confirmedItem);
         return new ConfirmVoteResponse(stored.getResponse(), confirmedItem);
@@ -160,15 +162,15 @@ public class VoteLifecycleService {
             }
             saveRoundAndRoot(previousRound, previous, Instant.now());
             settleTie(previousRound, previous, Instant.now());
-            publish(previousRound, TripEvent.Action.RESULTS_RECALCULATED);
+            publish(previousRound, TripEvent.Action.RESULTS_RECALCULATED, decision.actor);
         }
-        publish(vote, TripEvent.Action.CANCELLED);
+        publish(vote, TripEvent.Action.CANCELLED, decision.actor);
         return remember(decision, null).getResponse();
     }
 
     @Transactional(transactionManager = "mongoTransactionManager")
     public VoteResponse createReplacement(String tripId, String itemId, String actorId, String key,
-                                           CreateVoteRequest request) {
+            CreateVoteRequest request) {
         ObjectId trip = InteractionValidation.parseId(tripId, "tripId");
         ObjectId item = InteractionValidation.parseId(itemId, "itemId");
         ObjectId actor = InteractionValidation.parseId(actorId, "actorUserId");
@@ -249,12 +251,14 @@ public class VoteLifecycleService {
             root.setPreviousRootVoteId(previous.getId());
         }
         votes.insert(root);
-        publish(root, TripEvent.Action.OPTION_ADDED);
+        publish(root, TripEvent.Action.OPTION_ADDED, actor);
         Decision decision = new Decision(root, root, actor, requestId, payloadHash, null);
         return remember(decision, null, 201).getResponse();
     }
 
-    /** Scheduler enters through the Spring proxy: one transaction per expired round. */
+    /**
+     * Scheduler enters through the Spring proxy: one transaction per expired round.
+     */
     @Transactional(transactionManager = "mongoTransactionManager")
     public void expire(ObjectId tripId, ObjectId voteId) {
         access.acquireGuard(tripId);
@@ -266,7 +270,7 @@ public class VoteLifecycleService {
                 || vote.getStatus() != Vote.VoteStatus.OPEN || vote.getExpiresAt().isAfter(Instant.now())) {
             return;
         }
-        closeRound(vote, root, Instant.now());
+        closeRound(vote, root, Instant.now(), null);
     }
 
     /** Membership caller already owns the transaction and Trip guard. */
@@ -287,7 +291,7 @@ public class VoteLifecycleService {
     // Replay phải kiểm tra quyền hiện tại nhưng không yêu cầu version mới:
     // một request đã commit đương nhiên đã làm version thay đổi.
     private Decision prepare(String tripId, String voteId, String actorId, String key, String action,
-                             Long expectedVersion, String payloadHash) {
+            Long expectedVersion, String payloadHash) {
         ObjectId trip = InteractionValidation.parseId(tripId, "tripId");
         ObjectId id = InteractionValidation.parseId(voteId, "voteId");
         ObjectId actor = InteractionValidation.parseId(actorId, "actorUserId");
@@ -314,7 +318,7 @@ public class VoteLifecycleService {
         return new Decision(vote, root, actor, requestId, payloadHash, null);
     }
 
-    private void closeRound(Vote vote, Vote root, Instant now) {
+    private void closeRound(Vote vote, Vote root, Instant now, ObjectId actorId) {
         requirePending(vote);
         vote.setStatus(Vote.VoteStatus.CLOSED);
         vote.setCloseReason(Vote.CloseReason.MANUAL);
@@ -323,7 +327,7 @@ public class VoteLifecycleService {
         }
         vote.setClosedWithoutBallots(views.eligibleBallots(vote).isEmpty());
         writes.save(vote, now);
-        publish(vote, TripEvent.Action.CLOSED);
+        publish(vote, TripEvent.Action.CLOSED, actorId);
         settleTie(vote, root, now);
     }
 
@@ -465,7 +469,7 @@ public class VoteLifecycleService {
     }
 
     private Vote newRound(ObjectId trip, ObjectId item, ObjectId creator, List<VoteOption> options,
-                           Instant deadline, Instant now) {
+            Instant deadline, Instant now) {
         Vote vote = new Vote();
         vote.setId(new ObjectId());
         vote.setTripId(trip);
@@ -483,9 +487,14 @@ public class VoteLifecycleService {
     }
 
     private void publish(Vote vote, TripEvent.Action action) {
+        publish(vote, action, null);
+    }
+
+    private void publish(Vote vote, TripEvent.Action action, ObjectId actorId) {
         events.publishAfterCommit(new TripEvent(UUID.randomUUID().toString(), TripEvent.EventType.VOTE_UPDATED,
                 vote.getTripId().toHexString(), vote.getId().toHexString(), vote.getItemId().toHexString(), action,
-                vote.getVersion(), Instant.now(), List.of(), List.of(vote.getItemId().toHexString()), List.of()));
+                vote.getVersion(), Instant.now(), List.of(), List.of(vote.getItemId().toHexString()), List.of(),
+                null, actorId == null ? null : actorId.toHexString()));
     }
 
     private InteractionException invalidAction() {
@@ -493,6 +502,7 @@ public class VoteLifecycleService {
                 "Không thể thực hiện thao tác này ở trạng thái Vote hiện tại.");
     }
 
-    private record Decision(Vote vote, Vote root, ObjectId actor, String requestId, String payloadHash, VoteRequest replay) {
+    private record Decision(Vote vote, Vote root, ObjectId actor, String requestId, String payloadHash,
+            VoteRequest replay) {
     }
 }

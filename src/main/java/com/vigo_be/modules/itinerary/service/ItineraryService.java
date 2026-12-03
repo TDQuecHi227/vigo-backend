@@ -192,7 +192,7 @@ public class ItineraryService {
                                         "Lịch trình đã thay đổi. Vui lòng tải lại.");
                 }
 
-                publishItemEvent(trip, day, item, TripEvent.Action.ITEM_CREATED);
+                publishItemEvent(trip, day, item, TripEvent.Action.ITEM_CREATED, actorId);
                 return tripMapper.toResponse(item);
         }
 
@@ -306,7 +306,7 @@ public class ItineraryService {
                                         "Lịch trình đã thay đổi. Vui lòng tải lại.");
                 }
 
-                publishItemEvent(trip, day, item, TripEvent.Action.ITEM_UPDATED);
+                publishItemEvent(trip, day, item, TripEvent.Action.ITEM_UPDATED, actorId);
                 return tripMapper.toResponse(item);
         }
 
@@ -371,7 +371,7 @@ public class ItineraryService {
                                         "Lịch trình đã thay đổi. Vui lòng tải lại.");
                 }
 
-                publishItemEvent(trip, day, item, TripEvent.Action.ITEM_UPDATED);
+                publishItemEvent(trip, day, item, TripEvent.Action.ITEM_UPDATED, actorId);
                 return tripMapper.toResponse(item);
         }
 
@@ -530,7 +530,7 @@ public class ItineraryService {
                                 now,
                                 List.of(day.getId().toHexString()),
                                 List.of(),
-                                List.of(item.getId().toHexString())));
+                                List.of(item.getId().toHexString()), null, actorId.toHexString()));
         }
 
         @Transactional(transactionManager = "mongoTransactionManager")
@@ -775,13 +775,13 @@ public class ItineraryService {
         }
 
         private void publishItemEvent(Trip trip, ItineraryDay day, ItineraryItem item,
-                        TripEvent.Action action) {
+                        TripEvent.Action action, ObjectId actorId) {
                 events.publishAfterCommit(new TripEvent(
                                 UUID.randomUUID().toString(), TripEvent.EventType.ITINERARY_UPDATED,
                                 trip.getId().toHexString(), item.getId().toHexString(), item.getId().toHexString(),
                                 action,
                                 item.getVersion(), Instant.now(), List.of(day.getId().toHexString()),
-                                List.of(item.getId().toHexString()), List.of()));
+                                List.of(item.getId().toHexString()), List.of(), null, actorId.toHexString()));
         }
 
         private ObjectId parseId(String value) {

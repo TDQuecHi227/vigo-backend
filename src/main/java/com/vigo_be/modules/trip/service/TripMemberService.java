@@ -83,7 +83,7 @@ public class TripMemberService {
         if (role == TripRole.VIEWER) {
             interactionMembership.memberBecameViewer(id, saved.getId(), saved.getUserId());
         } else {
-            publishRoleChanged(saved);
+            publishRoleChanged(saved, actorId);
         }
         return tripMapper.toResponse(saved);
     }
@@ -116,14 +116,14 @@ public class TripMemberService {
         interactionMembership.memberLeft(id, member.getId(), member.getUserId());
     }
 
-    private void publishRoleChanged(TripMember member) {
+    private void publishRoleChanged(TripMember member, ObjectId actorId) {
         Trip trip = tripRepository.findById(member.getTripId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Trip not found"));
         events.publishAfterCommit(new TripEvent(
                 UUID.randomUUID().toString(), TripEvent.EventType.MEMBERSHIP_UPDATED,
                 member.getTripId().toHexString(), member.getId().toHexString(), null,
                 TripEvent.Action.ROLE_CHANGED, trip.getCollaborationVersion(),
-                Instant.now(), List.of(), List.of(), List.of()));
+                Instant.now(), List.of(), List.of(), List.of(), null, actorId.toHexString()));
     }
 
     public TripMember requireMember(ObjectId tripId, ObjectId userId) {

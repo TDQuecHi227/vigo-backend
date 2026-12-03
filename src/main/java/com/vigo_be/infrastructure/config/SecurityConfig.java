@@ -70,6 +70,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/itinerary-templates", "/itinerary-templates/**").permitAll()
                         .requestMatchers("/oauth2/**", "/login/oauth2/**")
                         .access((authentication, context) -> new AuthorizationDecision(googleEnabled))
+                        .requestMatchers("/admin/users", "/admin/users/**", "/admin/reports", "/admin/reports/**")
+                        .hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((req, res, ex) -> {

@@ -15,6 +15,7 @@ public class TripEvent {
     private final String tripId;
     private final String entityId;
     private final String itemId;
+    private final String actorUserId;
     private final Action action;
     private final long version;
     private final Instant occurredAt;
@@ -31,10 +32,19 @@ public class TripEvent {
     }
 
     public TripEvent(String eventId, EventType type, String tripId, String entityId,
-            String itemId, Action action, long version, Instant occurredAt,
-            List<String> affectedDayIds, List<String> affectedItemIds, List<String> removedItemIds,
-            String nextVoteId) {
+                     String itemId, Action action, long version, Instant occurredAt,
+                     List<String> affectedDayIds, List<String> affectedItemIds, List<String> removedItemIds,
+                     String nextVoteId) {
+        this(eventId, type, tripId, entityId, itemId, action, version, occurredAt,
+                affectedDayIds, affectedItemIds, removedItemIds, nextVoteId, null);
+    }
+
+    public TripEvent(String eventId, EventType type, String tripId, String entityId,
+                     String itemId, Action action, long version, Instant occurredAt,
+                     List<String> affectedDayIds, List<String> affectedItemIds, List<String> removedItemIds,
+                     String nextVoteId, String actorUserId) {
         this.nextVoteId = nextVoteId;
+        this.actorUserId = actorUserId;
         this.eventId = Objects.requireNonNull(eventId, "eventId is required");
         this.type = Objects.requireNonNull(type, "type is required");
         this.tripId = Objects.requireNonNull(tripId, "tripId is required");
