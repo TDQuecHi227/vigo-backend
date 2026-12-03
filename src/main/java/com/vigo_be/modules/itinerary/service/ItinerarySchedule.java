@@ -19,25 +19,21 @@ import com.vigo_be.modules.itinerary.exception.ItineraryConflictException;
 @Component
 public class ItinerarySchedule {
 
-    private static final ZoneId ZONE =
-            ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     public List<ItineraryDay> createDays(
             Instant startDate,
-            Instant endDate
-    ) {
+            Instant endDate) {
         if (startDate == null || endDate == null) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Ngày đi và ngày về là bắt buộc"
-            );
+                    "Ngày đi và ngày về là bắt buộc");
         }
 
         if (endDate.isBefore(startDate)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Ngày về phải bằng hoặc sau ngày đi"
-            );
+                    "Ngày về phải bằng hoặc sau ngày đi");
         }
 
         LocalDate firstDay = startDate.atZone(ZONE).toLocalDate();
@@ -45,9 +41,7 @@ public class ItinerarySchedule {
 
         List<ItineraryDay> days = new ArrayList<>();
 
-        for (LocalDate current = firstDay;
-             !current.isAfter(lastDay);
-             current = current.plusDays(1)) {
+        for (LocalDate current = firstDay; !current.isAfter(lastDay); current = current.plusDays(1)) {
 
             ItineraryDay day = new ItineraryDay();
             day.setId(new ObjectId());
@@ -59,30 +53,27 @@ public class ItinerarySchedule {
 
         return days;
     }
+
     public List<ItineraryDay> rebaseDays(
-        List<ItineraryDay> existingDays,
-        Instant newStartDate,
-        Instant newEndDate
-    ) {
+            List<ItineraryDay> existingDays,
+            Instant newStartDate,
+            Instant newEndDate) {
         if (existingDays == null || existingDays.isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Chuyến đi chưa có ngày lịch trình"
-            );
+                    "Chuyến đi chưa có ngày lịch trình");
         }
 
         // Tạo khung ngày mới theo múi giờ Asia/Ho_Chi_Minh.
         List<ItineraryDay> newDays = createDays(
                 newStartDate,
-                newEndDate
-        );
+                newEndDate);
 
         // Rút ngắn cần luồng preview và xác nhận riêng.
         if (newDays.size() < existingDays.size()) {
             throw new ItineraryConflictException(
                     "CONFIRMATION_REQUIRED",
-                    "Rút ngắn chuyến đi có thể làm mất hoạt động. Vui lòng sử dụng API preview và xác nhận đổi khoảng ngày."
-            );
+                    "Rút ngắn chuyến đi có thể làm mất hoạt động. Vui lòng sử dụng API preview và xác nhận đổi khoảng ngày.");
         }
 
         // Ghép ngày cũ vào ngày mới theo vị trí trong chuyến đi.
@@ -95,8 +86,7 @@ public class ItinerarySchedule {
             newDay.setItems(new ArrayList<>(
                     oldDay.getItems() == null
                             ? List.of()
-                            : oldDay.getItems()
-            ));
+                            : oldDay.getItems()));
         }
 
         // Kiểm tra toàn bộ hoạt động theo khoảng ngày mới.
@@ -106,37 +96,38 @@ public class ItinerarySchedule {
                         day.getDate(),
                         newEndDate,
                         item.getStartTime(),
-                        item.getEndTime()
-                );
+                        item.getEndTime());
+
+                if (Boolean.TRUE.equals(item.getFlexible())) {
+                    continue;
+                }
 
                 validateNoOverlap(
                         newDays,
                         newEndDate,
                         candidate,
-                        item.getId()
-                );
+                        item.getId(),
+                        false);
             }
         }
 
         return newDays;
     }
-        public record TimeRange(
+
+    public record TimeRange(
             LocalDateTime start,
-            LocalDateTime end
-    ) {
+            LocalDateTime end) {
     }
 
     public TimeRange resolveTimeRange(
             Instant dayDate,
             Instant tripEndDate,
             String startTime,
-            String endTime
-    ) {
+            String endTime) {
         if (dayDate == null || tripEndDate == null) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Thiếu ngày hoạt động hoặc ngày về"
-            );
+                    "Thiếu ngày hoạt động hoặc ngày về");
         }
 
         LocalDate date = dayDate.atZone(ZONE).toLocalDate();
@@ -148,8 +139,7 @@ public class ItinerarySchedule {
         if (start.equals(end)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Giờ bắt đầu và kết thúc không được bằng nhau"
-            );
+                    "Giờ bắt đầu và kết thúc không được bằng nhau");
         }
 
         LocalDateTime startDateTime = date.atTime(start);
@@ -163,8 +153,7 @@ public class ItinerarySchedule {
         if (endDateTime.toLocalDate().isAfter(lastDay)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Hoạt động không được kết thúc sau ngày về"
-            );
+                    "Hoạt động không được kết thúc sau ngày về");
         }
 
         return new TimeRange(startDateTime, endDateTime);
@@ -175,18 +164,31 @@ public class ItinerarySchedule {
                 || !value.matches("([01][0-9]|2[0-3]):[0-5][0-9]")) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Giờ phải có định dạng HH:mm"
-            );
+                    "Giờ phải có định dạng HH:mm");
         }
 
         return LocalTime.parse(value);
     }
+
+    public void validateNoOverlap(
+            List<ItineraryDay> days,
+            Instant tripEndDate,
+            TimeRange candidate,
+            ObjectId ignoredItemId) {
+        validateNoOverlap(days, tripEndDate, candidate, ignoredItemId, false);
+    }
+
     public void validateNoOverlap(
         List<ItineraryDay> days,
         Instant tripEndDate,
         TimeRange candidate,
-        ObjectId ignoredItemId
+        ObjectId ignoredItemId,
+        boolean candidateFlexible
     ) {
+        if (candidateFlexible) {
+            return;
+        }
+
         for (ItineraryDay day : days) {
             if (day.getItems() == null) {
                 continue;
@@ -197,6 +199,11 @@ public class ItinerarySchedule {
                 // Khi sửa hoạt động, bỏ qua chính hoạt động đó.
                 if (ignoredItemId != null
                         && ignoredItemId.equals(item.getId())) {
+                    continue;
+                }
+
+                // Hoạt động linh hoạt (lưu trú, thuê xe, tách nhóm) không chặn trùng giờ.
+                if (Boolean.TRUE.equals(item.getFlexible())) {
                     continue;
                 }
 

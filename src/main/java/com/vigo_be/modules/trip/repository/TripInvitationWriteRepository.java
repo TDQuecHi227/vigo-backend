@@ -6,6 +6,7 @@ import java.util.List;
 import com.vigo_be.modules.trip.model.Trip;
 import com.vigo_be.modules.trip.model.embedded.TripInvitation;
 import com.vigo_be.modules.trip.model.embedded.TripInvitation.EmailDeliveryStatus;
+import com.vigo_be.modules.trip.model.embedded.TripInvitation.TripInvitationStatus;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -80,6 +81,31 @@ public class TripInvitationWriteRepository {
                     lastSentAt
             );
         }
+
+        return mongo.updateFirst(query, update, Trip.class)
+                .getMatchedCount() == 1;
+    }
+
+    public boolean markConsumed(
+            ObjectId tripId,
+            ObjectId invitationId,
+            String tokenHash,
+            Instant now) {
+
+        Criteria invitationCriteria = Criteria
+                .where("_id").is(invitationId)
+                .and("tokenHash").is(tokenHash)
+                .and("status").is(TripInvitationStatus.ACTIVE);
+
+        Query query = Query.query(
+                Criteria.where("_id").is(tripId)
+                        .and("invitations")
+                        .elemMatch(invitationCriteria)
+        );
+
+        Update update = new Update()
+                .set("invitations.$.status", TripInvitationStatus.CONSUMED)
+                .set("updatedAt", now);
 
         return mongo.updateFirst(query, update, Trip.class)
                 .getMatchedCount() == 1;
