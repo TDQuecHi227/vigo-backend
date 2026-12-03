@@ -65,7 +65,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login", "/auth/refresh",
                                 "/auth/google/exchange",
-                                "/auth/verify-email", "/auth/resend-verification", "/auth/forgot-password", "/auth/reset-password").permitAll()
+                                "/auth/verify-email", "/auth/resend-verification", "/auth/forgot-password", "/auth/reset-password", "/trip-invitations/preview").permitAll()
+                        .requestMatchers("/admin/itinerary-templates", "/admin/itinerary-templates/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/itinerary-templates", "/itinerary-templates/**").permitAll()
                         .requestMatchers("/oauth2/**", "/login/oauth2/**")
                         .access((authentication, context) -> new AuthorizationDecision(googleEnabled))
                         .anyRequest().authenticated())

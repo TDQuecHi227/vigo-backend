@@ -12,7 +12,12 @@ public record CreateItineraryItemRequest(
 
                 @NotBlank(message = "Giờ kết thúc là bắt buộc") @Pattern(regexp = "([01][0-9]|2[0-3]):[0-5][0-9]", message = "Giờ kết thúc phải có định dạng HH:mm") String endTime,
 
-                @Size(max = 2000, message = "Ghi chú tối đa 2000 ký tự") String note
+                @Size(max = 2000, message = "Ghi chú tối đa 2000 ký tự") String note,
+
+                Boolean flexible
 
 ) {
+        public CreateItineraryItemRequest(String title, String startTime, String endTime, String note) {
+                this(title, startTime, endTime, note, null);
+        }
 }

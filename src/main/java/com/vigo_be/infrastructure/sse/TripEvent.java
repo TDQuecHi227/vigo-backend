@@ -24,16 +24,16 @@ public class TripEvent {
     private final String nextVoteId;
 
     public TripEvent(String eventId, EventType type, String tripId, String entityId,
-                     String itemId, Action action, long version, Instant occurredAt,
-                     List<String> affectedDayIds, List<String> affectedItemIds, List<String> removedItemIds) {
+            String itemId, Action action, long version, Instant occurredAt,
+            List<String> affectedDayIds, List<String> affectedItemIds, List<String> removedItemIds) {
         this(eventId, type, tripId, entityId, itemId, action, version, occurredAt,
                 affectedDayIds, affectedItemIds, removedItemIds, null);
     }
 
     public TripEvent(String eventId, EventType type, String tripId, String entityId,
-                     String itemId, Action action, long version, Instant occurredAt,
-                     List<String> affectedDayIds, List<String> affectedItemIds, List<String> removedItemIds,
-                     String nextVoteId) {
+            String itemId, Action action, long version, Instant occurredAt,
+            List<String> affectedDayIds, List<String> affectedItemIds, List<String> removedItemIds,
+            String nextVoteId) {
         this.nextVoteId = nextVoteId;
         this.eventId = Objects.requireNonNull(eventId, "eventId is required");
         this.type = Objects.requireNonNull(type, "type is required");
@@ -48,7 +48,8 @@ public class TripEvent {
 
         this.version = version;
         this.occurredAt = Objects.requireNonNull(occurredAt, "occurredAt is required");
-        // Snapshot trước khi đăng ký gửi sau commit, tránh caller sửa danh sách trong lúc chờ.
+        // Snapshot trước khi đăng ký gửi sau commit, tránh caller sửa danh sách trong
+        // lúc chờ.
         this.affectedDayIds = copyIds(affectedDayIds);
         this.affectedItemIds = copyIds(affectedItemIds);
         this.removedItemIds = copyIds(removedItemIds);
@@ -68,7 +69,8 @@ public class TripEvent {
         COMMENT_CREATED,
         COMMENT_UPDATED,
         COMMENT_DELETED,
-        MEMBERSHIP_UPDATED
+        MEMBERSHIP_UPDATED,
+        FINANCE_UPDATED
     }
 
     public enum Action {
@@ -93,6 +95,13 @@ public class TripEvent {
         DELETED,
         ROLE_CHANGED,
         MEMBER_REMOVED,
-        MEMBER_LEFT
+        MEMBER_LEFT,
+        MEMBER_JOINED,
+        EXPENSE_CREATED,
+        EXPENSE_UPDATED,
+        EXPENSE_DELETED,
+        SETTLEMENT_CREATED,
+        SETTLEMENT_CONFIRMED,
+        SETTLEMENT_REJECTED
     }
 }
