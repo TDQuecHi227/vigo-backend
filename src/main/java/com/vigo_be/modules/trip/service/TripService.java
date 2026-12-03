@@ -347,7 +347,8 @@ public class TripService {
                         tempRetainedDays,
                         newEndDate,
                         range,
-                        item.getId()
+                        item.getId(),
+                        Boolean.TRUE.equals(item.getFlexible())
                 );
             }
         }
@@ -469,7 +470,8 @@ public class TripService {
                         newDays,
                         claims.newEndDate(),
                         range,
-                        item.getId()
+                        item.getId(),
+                        Boolean.TRUE.equals(item.getFlexible())
                 );
             }
         }

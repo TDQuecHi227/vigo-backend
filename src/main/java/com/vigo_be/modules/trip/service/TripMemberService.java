@@ -9,12 +9,17 @@ import java.util.UUID;
 import java.time.Instant;
 
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import com.vigo_be.modules.trip.dto.response.TripMemberResponse;
 import com.vigo_be.modules.trip.model.TripMember;
 import com.vigo_be.modules.trip.model.TripMember.TripRole;
 import com.vigo_be.modules.trip.repository.TripMemberRepository;
 import com.vigo_be.modules.trip.repository.TripRepository;
+import com.vigo_be.modules.user.model.User;
+import com.vigo_be.modules.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
 import org.springframework.http.HttpStatus;
@@ -28,6 +33,7 @@ public class TripMemberService {
 
     private final TripMemberRepository tripMemberRepository;
     private final TripRepository tripRepository;
+    private final UserRepository userRepository;
     private final TripMapper tripMapper;
     private final TripCollaborationGuard collaborationGuard;
     private final InteractionMembershipHandler interactionMembership;
@@ -38,7 +44,19 @@ public class TripMemberService {
         ObjectId userId = TripIds.parse(currentUserId, "User ID");
         requireTripExists(id);
         requireMember(id, userId);
-        return tripMemberRepository.findByTripId(id).stream().map(tripMapper::toResponse).toList();
+        List<TripMember> list = tripMemberRepository.findByTripId(id);
+        List<ObjectId> userIds = list.stream().map(TripMember::getUserId).toList();
+        Map<ObjectId, User> users = userRepository.findAllById(userIds).stream()
+                .collect(Collectors.toMap(User::getId, Function.identity(), (a, b) -> a));
+        return list.stream().map(member -> {
+            TripMemberResponse res = tripMapper.toResponse(member);
+            User u = users.get(member.getUserId());
+            if (u != null) {
+                res.setDisplayName(u.getDisplayName());
+                res.setEmail(u.getEmail());
+            }
+            return res;
+        }).toList();
     }
 
     @Transactional(transactionManager = "mongoTransactionManager")
