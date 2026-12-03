@@ -34,9 +34,21 @@ public class Expense {
     private Instant createdAt;
     private Instant updatedAt;
     private List<ExpenseShare> shares;
+    private ObjectId createdBy;
+    private ExpenseCategory category;
+    private Instant expenseDate;
+    private ObjectId itineraryItemId;
 
     public enum SplitMethod {
-        EQUAL,
-        CUSTOM
+        EQUAL
+    }
+
+    public enum ExpenseCategory {
+        FOOD,
+        TRANSPORT,
+        HOTEL,
+        TICKETS,
+        SHOPPING,
+        OTHER
     }
 }

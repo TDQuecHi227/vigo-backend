@@ -35,6 +35,8 @@ public class Settlement {
 
     private Instant confirmAt;
     private Instant updatedAt;
+    private ObjectId createdBy;
+    private String note;
 
     public enum SettlementStatus {
         PENDING_CONFIRMATION,

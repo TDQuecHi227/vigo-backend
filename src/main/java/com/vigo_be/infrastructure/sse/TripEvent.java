@@ -69,7 +69,8 @@ public class TripEvent {
         COMMENT_CREATED,
         COMMENT_UPDATED,
         COMMENT_DELETED,
-        MEMBERSHIP_UPDATED
+        MEMBERSHIP_UPDATED,
+        FINANCE_UPDATED
     }
 
     public enum Action {
@@ -95,6 +96,12 @@ public class TripEvent {
         ROLE_CHANGED,
         MEMBER_REMOVED,
         MEMBER_LEFT,
-        MEMBER_JOINED
+        MEMBER_JOINED,
+        EXPENSE_CREATED,
+        EXPENSE_UPDATED,
+        EXPENSE_DELETED,
+        SETTLEMENT_CREATED,
+        SETTLEMENT_CONFIRMED,
+        SETTLEMENT_REJECTED
     }
 }
