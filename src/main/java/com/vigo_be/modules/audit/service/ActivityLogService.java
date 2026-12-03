@@ -98,6 +98,7 @@ public class ActivityLogService {
             case VOTE_UPDATED -> "Thành viên đã cập nhật bình chọn địa điểm.";
             case ITINERARY_UPDATED -> "Thành viên đã cập nhật lịch trình.";
             case MEMBERSHIP_UPDATED -> "Thông tin thành viên chuyến đi đã thay đổi.";
+            case FINANCE_UPDATED -> "Thông tin chi tiêu chuyến đi đã thay đổi.";
         };
     }
 
