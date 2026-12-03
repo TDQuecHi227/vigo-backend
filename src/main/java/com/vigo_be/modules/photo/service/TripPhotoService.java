@@ -22,6 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -159,10 +160,10 @@ public class TripPhotoService {
             downloadUrl = cloudinary.privateDownload(
                     photo.getCloudinaryPublicId(),
                     photo.getFormat(),
-                    ObjectUtils.asMap(
-                            "resource_type", "image",
-                            "type", "authenticated",
-                            "expires_at", expiresAt.getEpochSecond()));
+                    new HashMap<>(Map.<String, Object>of(
+                        "resource_type", "image",
+                        "type", "authenticated",
+                        "expires_at", expiresAt.getEpochSecond())));
         } catch (Exception ex) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                     "Không thể tạo liên kết xem ảnh tạm thời.");
@@ -227,7 +228,7 @@ public class TripPhotoService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Bạn cần chọn một ảnh.");
         }
         if (file.getSize() > MAX_FILE_SIZE_BYTES) {
-            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
+            throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE,
                     "Ảnh không được vượt quá 10 MB.");
         }
 
