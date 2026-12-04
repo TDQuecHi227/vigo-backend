@@ -91,7 +91,7 @@ public class FinanceAccessHelper {
     }
 
     /** Phải gọi trong transaction ghi: tranh quyền ghi theo trip rồi phát SSE sau commit. */
-    public void publishFinanceEvent(ObjectId tripId, ObjectId entityId, TripEvent.Action action) {
+    public void publishFinanceEvent(ObjectId tripId, ObjectId entityId, ObjectId actorUserId, TripEvent.Action action) {
         collaborationGuard.acquire(tripId);
         long version = 1L;
         Trip trip = tripRepository.findById(tripId).orElse(null);
@@ -100,7 +100,8 @@ public class FinanceAccessHelper {
         }
         TripEvent event = new TripEvent(UUID.randomUUID().toString(), TripEvent.EventType.FINANCE_UPDATED,
                 tripId.toHexString(), entityId != null ? entityId.toHexString() : null, null, action, version,
-                Instant.now(), List.of(), List.of(), List.of());
+                Instant.now(), List.of(), List.of(), List.of(), null,
+                actorUserId != null ? actorUserId.toHexString() : null);
         eventPublisher.publishAfterCommit(event);
     }
 }

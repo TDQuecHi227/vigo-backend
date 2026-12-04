@@ -161,7 +161,7 @@ public class SettlementService {
         String note = request.getNote() == null ? null : request.getNote().strip();
         s.setNote(note == null || note.isEmpty() ? null : note);
         Settlement saved = settlementRepository.save(s);
-        access.publishFinanceEvent(tripId, saved.getId(), TripEvent.Action.SETTLEMENT_CREATED);
+        access.publishFinanceEvent(tripId, saved.getId(), userId, TripEvent.Action.SETTLEMENT_CREATED);
         return toResponse(saved, access.loadUsersMap(Set.of(fromId, toId)));
     }
 
@@ -198,7 +198,7 @@ public class SettlementService {
             s.setConfirmAt(now);
         }
         Settlement saved = settlementRepository.save(s);
-        access.publishFinanceEvent(tripId, saved.getId(), action);
+        access.publishFinanceEvent(tripId, saved.getId(), userId, action);
         return toResponse(saved, access.loadUsersMap(Set.of(s.getFromMemberId(), s.getToMemberId())));
     }
 

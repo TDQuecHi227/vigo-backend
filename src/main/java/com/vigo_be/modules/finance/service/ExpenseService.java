@@ -63,7 +63,7 @@ public class ExpenseService {
                 request.getSplitMethod(), request.getCategory(), request.getExpenseDate(),
                 request.getItineraryItemId(), request.getParticipantIds(), request.getShares(), now);
         Expense saved = expenseRepository.save(expense);
-        access.publishFinanceEvent(tripId, saved.getId(), TripEvent.Action.EXPENSE_CREATED);
+        access.publishFinanceEvent(tripId, saved.getId(), userId, TripEvent.Action.EXPENSE_CREATED);
         return toResponse(saved, access.loadUsersMap(collectUserIds(List.of(saved))));
     }
 
@@ -80,7 +80,7 @@ public class ExpenseService {
                 request.getSplitMethod(), request.getCategory(), request.getExpenseDate(),
                 request.getItineraryItemId(), request.getParticipantIds(), request.getShares(), Instant.now());
         Expense saved = expenseRepository.save(expense);
-        access.publishFinanceEvent(tripId, saved.getId(), TripEvent.Action.EXPENSE_UPDATED);
+        access.publishFinanceEvent(tripId, saved.getId(), userId, TripEvent.Action.EXPENSE_UPDATED);
         return toResponse(saved, access.loadUsersMap(collectUserIds(List.of(saved))));
     }
 
@@ -93,7 +93,7 @@ public class ExpenseService {
         Expense expense = loadEditable(tripId, expenseId, userId, caller,
                 "Chỉ người tạo, người chi hoặc Trưởng nhóm mới có quyền xóa khoản chi này");
         expenseRepository.delete(expense);
-        access.publishFinanceEvent(tripId, expenseId, TripEvent.Action.EXPENSE_DELETED);
+        access.publishFinanceEvent(tripId, expenseId, userId, TripEvent.Action.EXPENSE_DELETED);
     }
 
     private Expense loadEditable(ObjectId tripId, ObjectId expenseId, ObjectId userId, TripMember caller,

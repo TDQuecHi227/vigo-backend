@@ -141,7 +141,7 @@ public class NotificationService {
             case ITINERARY_UPDATED -> "Lịch trình chuyến đi vừa được cập nhật.";
             case COMMENT_UPDATED -> "Bình luận trong chuyến đi vừa được chỉnh sửa.";
             case COMMENT_DELETED -> "Bình luận trong chuyến đi đã bị xóa.";
-            case FINANCE_UPDATED -> "Ngân sách trong huyến đi vừa được cập nhật";
+            case FINANCE_UPDATED -> "Ngân sách trong chuyến đi vừa được cập nhật.";
         };
     }
 
