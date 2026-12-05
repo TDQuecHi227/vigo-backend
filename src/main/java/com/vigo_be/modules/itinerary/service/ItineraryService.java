@@ -3,6 +3,7 @@ package com.vigo_be.modules.itinerary.service;
 import com.vigo_be.modules.interaction.service.contract.TripCollaborationGuard;
 import com.vigo_be.modules.interaction.service.contract.InteractionCleanup;
 import com.vigo_be.modules.interaction.service.contract.InteractionCleanupPreview;
+import com.vigo_be.modules.interaction.service.contract.PlaceLookup;
 import com.vigo_be.infrastructure.sse.TripEventPublisher;
 import com.vigo_be.infrastructure.sse.TripEvent;
 import java.util.HashMap;
@@ -60,6 +61,7 @@ public class ItineraryService {
         private final TripEventPublisher events;
         private final InteractionCleanup interactionCleanup;
         private final ItineraryPreviewTokenService previewTokenService;
+        private final PlaceLookup placeLookup;
 
         public ItineraryResponse getItinerary(
                         String tripId,
@@ -163,6 +165,14 @@ public class ItineraryService {
                 item.setStartTime(request.startTime());
                 item.setEndTime(request.endTime());
                 item.setNote(request.note() == null ? "" : request.note());
+                if (request.category() != null) {
+                        item.setCategory(request.category());
+                }
+                if (request.placeId() != null && !request.placeId().isBlank()) {
+                        ObjectId parsedPlaceId = parseId(request.placeId().strip());
+                        placeLookup.requireSelectedPlace(parsedPlaceId);
+                        item.setPlaceId(parsedPlaceId);
+                }
                 item.setFlexible(isFlexible);
                 item.setVersion(1L);
                 item.setUpdatedAt(now);
@@ -277,6 +287,16 @@ public class ItineraryService {
 
                 if (request.note() != null) {
                         item.setNote(request.note());
+                }
+
+                if (request.category() != null) {
+                        item.setCategory(request.category());
+                }
+
+                if (request.placeId() != null && !request.placeId().isBlank()) {
+                        ObjectId parsedPlaceId = parseId(request.placeId().strip());
+                        placeLookup.requireSelectedPlace(parsedPlaceId);
+                        item.setPlaceId(parsedPlaceId);
                 }
 
                 item.setStartTime(startTime);

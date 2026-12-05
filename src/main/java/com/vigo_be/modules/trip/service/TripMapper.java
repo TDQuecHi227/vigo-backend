@@ -77,6 +77,7 @@ public class TripMapper {
         response.setEndTime(item.getEndTime());
         response.setNote(item.getNote());
         response.setPlaceId(toHex(item.getPlaceId()));
+        response.setCategory(item.getCategory());
         response.setFlexible(Boolean.TRUE.equals(item.getFlexible()));
         response.setEndDayOffset(item.getEndTime() != null && item.getStartTime() != null
                 && item.getEndTime().compareTo(item.getStartTime()) < 0 ? 1 : 0);

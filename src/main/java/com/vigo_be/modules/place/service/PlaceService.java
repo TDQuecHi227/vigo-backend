@@ -147,6 +147,12 @@ public class PlaceService {
 
     private ResolvedPlaceResponse toResolvedResponse(Place place) {
         List<String> categories = place.getCategories() == null ? List.of() : List.copyOf(place.getCategories());
+        List<com.vigo_be.modules.place.model.MealSlot> mealSlots = place.getMealSlots() == null
+                ? List.of()
+                : List.copyOf(place.getMealSlots());
+        List<String> specialties = place.getSpecialties() == null
+                ? List.of()
+                : List.copyOf(place.getSpecialties());
         return new ResolvedPlaceResponse(
                 place.getId() == null ? null : place.getId().toHexString(),
                 place.getExternalPlaceId(),
@@ -160,7 +166,12 @@ public class PlaceService {
                 place.getRating(),
                 place.getImageUrl(),
                 place.getOpeningHours(),
-                place.getUpdatedAt());
+                place.getUpdatedAt(),
+                place.getDescription(),
+                place.getDestinationKey(),
+                mealSlots,
+                specialties,
+                place.getIsCuratedLocal());
     }
 
     private boolean isValidCoordinates(GoongResponse.Location location) {
