@@ -31,7 +31,7 @@ public class GoongClient {
 
     public GoongResponse.GeocodeResponse destinations(String query) {
         return request("destinations", () -> http.get()
-                .uri(builder -> builder.path("/geocode")
+                .uri(builder -> builder.path("/v2/geocode")
                         .queryParam("address", "{address}")
                         .queryParam("api_key", "{key}")
                         .build(Map.of("address", query, "key", settings.getApiKey())))
@@ -48,7 +48,7 @@ public class GoongClient {
             Integer limit) {
         return request("autocomplete", () -> http.get()
                 .uri(builder -> {
-                    var uriBuilder = builder.path("/place/autocomplete")
+                    var uriBuilder = builder.path("/v2/place/autocomplete")
                             .queryParam("input", "{input}")
                             .queryParam("api_key", "{key}");
                     Map<String, Object> vars = new HashMap<>();
@@ -76,7 +76,7 @@ public class GoongClient {
 
     public GoongResponse.PlaceDetailResponse details(String externalPlaceId) {
         return request("details", () -> http.get()
-                .uri(builder -> builder.path("/place/detail")
+                .uri(builder -> builder.path("/v2/place/detail")
                         .queryParam("place_id", "{placeId}")
                         .queryParam("api_key", "{key}")
                         .build(Map.of("placeId", externalPlaceId, "key", settings.getApiKey())))
@@ -93,7 +93,7 @@ public class GoongClient {
             String vehicle) {
         String resolvedVehicle = (vehicle == null || vehicle.isBlank()) ? "car" : vehicle.strip();
         return request("direction", () -> http.get()
-                .uri(builder -> builder.path("/Direction")
+                .uri(builder -> builder.path("/v2/direction")
                         .queryParam("origin", "{origin}")
                         .queryParam("destination", "{destination}")
                         .queryParam("vehicle", "{vehicle}")

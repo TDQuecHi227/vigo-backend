@@ -46,6 +46,21 @@ public class PlaceWriteRepository {
                 .set("sourceAttribution", selected.getSourceAttribution())
                 .set("sourceUrl", selected.getSourceUrl())
                 .set("updatedAt", now);
+        if (selected.getDescription() != null) {
+            update.set("description", selected.getDescription());
+        }
+        if (selected.getDestinationKey() != null) {
+            update.set("destinationKey", selected.getDestinationKey());
+        }
+        if (selected.getMealSlots() != null) {
+            update.set("mealSlots", selected.getMealSlots());
+        }
+        if (selected.getSpecialties() != null) {
+            update.set("specialties", selected.getSpecialties());
+        }
+        if (selected.getIsCuratedLocal() != null) {
+            update.set("isCuratedLocal", selected.getIsCuratedLocal());
+        }
         try {
             Place result = mongo.findAndModify(query, update,
                     FindAndModifyOptions.options().upsert(true).returnNew(true), Place.class);

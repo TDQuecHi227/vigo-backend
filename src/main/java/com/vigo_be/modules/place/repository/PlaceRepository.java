@@ -1,7 +1,9 @@
 package com.vigo_be.modules.place.repository;
 
+import java.util.List;
 import java.util.Optional;
 
+import com.vigo_be.modules.place.model.MealSlot;
 import com.vigo_be.modules.place.model.Place;
 import com.vigo_be.modules.place.model.Place.PlaceProvider;
 import org.bson.types.ObjectId;
@@ -16,4 +18,11 @@ public interface PlaceRepository
     );
 
     Optional<Place> findByIdAndProvider(ObjectId id, PlaceProvider provider);
+
+    List<Place> findByDestinationKeyAndIsCuratedLocalTrue(String destinationKey);
+
+    List<Place> findByDestinationKeyAndIsCuratedLocalTrueAndMealSlotsContaining(
+            String destinationKey,
+            MealSlot mealSlot
+    );
 }

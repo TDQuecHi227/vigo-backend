@@ -1,10 +1,13 @@
 package com.vigo_be.modules.itinerary.controller;
 
+import com.vigo_be.modules.itinerary.dto.response.FoodSuggestionsResponse;
 import com.vigo_be.modules.itinerary.dto.response.ItemDeletionPreviewResponse;
 import com.vigo_be.modules.itinerary.dto.response.ItineraryResponse;
 import com.vigo_be.modules.itinerary.dto.response.RouteResponse;
+import com.vigo_be.modules.itinerary.service.FoodSuggestionService;
 import com.vigo_be.modules.itinerary.service.ItineraryRouteService;
 import com.vigo_be.modules.itinerary.service.ItineraryService;
+import com.vigo_be.modules.place.model.MealSlot;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -34,6 +37,7 @@ public class ItineraryController {
 
         private final ItineraryService itineraryService;
         private final ItineraryRouteService itineraryRouteService;
+        private final FoodSuggestionService foodSuggestionService;
 
         @GetMapping
         public ItineraryResponse getItinerary(
@@ -56,6 +60,23 @@ public class ItineraryController {
                                 tripId,
                                 dayNumber,
                                 vehicle,
+                                authentication.getName());
+        }
+
+        @GetMapping("/items/{itemId}/food-suggestions")
+        public FoodSuggestionsResponse getFoodSuggestions(
+                        @PathVariable String tripId,
+                        @PathVariable String itemId,
+                        @RequestParam(name = "mealSlot", required = false) MealSlot mealSlot,
+                        @RequestParam(name = "limit", defaultValue = "8") int limit,
+                        @RequestParam(name = "radiusMeters", defaultValue = "5000") int radiusMeters,
+                        Authentication authentication) {
+                return foodSuggestionService.getSuggestions(
+                                tripId,
+                                itemId,
+                                mealSlot,
+                                limit,
+                                radiusMeters,
                                 authentication.getName());
         }
 
