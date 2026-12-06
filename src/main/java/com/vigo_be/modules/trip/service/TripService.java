@@ -235,7 +235,7 @@ public class TripService {
                     id.toHexString(), id.toHexString(), null, TripEvent.Action.DATES_CHANGED,
                     trip.getCollaborationVersion(), now,
                     trip.getItineraryDays().stream().map(day -> day.getId().toHexString()).toList(),
-                    List.of(), List.of()));
+                    List.of(), List.of(), null, userId.toHexString()));
         }
 
         return tripMapper.toResponse(trip, true);
@@ -347,7 +347,8 @@ public class TripService {
                         tempRetainedDays,
                         newEndDate,
                         range,
-                        item.getId()
+                        item.getId(),
+                        Boolean.TRUE.equals(item.getFlexible())
                 );
             }
         }
@@ -469,7 +470,8 @@ public class TripService {
                         newDays,
                         claims.newEndDate(),
                         range,
-                        item.getId()
+                        item.getId(),
+                        Boolean.TRUE.equals(item.getFlexible())
                 );
             }
         }
@@ -511,7 +513,9 @@ public class TripService {
                 now,
                 affectedDayIds,
                 affectedItemIds,
-                removedItemIds
+                removedItemIds,
+                null,
+                userId.toHexString()
         ));
 
         return tripMapper.toResponse(trip, true);

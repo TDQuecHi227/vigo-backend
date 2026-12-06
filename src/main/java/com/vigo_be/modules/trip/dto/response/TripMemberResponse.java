@@ -15,6 +15,8 @@ public class TripMemberResponse {
     private String id;
     private String userId;
     private String tripId;
+    private String displayName;
+    private String email;
     private TripRole role;
     private Instant joinedAt;
 }

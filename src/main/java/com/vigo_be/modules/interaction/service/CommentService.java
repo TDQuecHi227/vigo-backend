@@ -96,7 +96,7 @@ public class CommentService {
         // Kiểm tra dữ liệu tác giả trước khi ghi. Chỉ insert bản ghi mới, không save đè.
         CommentResponse response = mapper.toCommentResponse(comment, currentMember, author);
         comments.insert(comment);
-        publishCommentEvent(comment, TripEvent.EventType.COMMENT_CREATED, TripEvent.Action.CREATED, 1L);
+        publishCommentEvent(comment, TripEvent.EventType.COMMENT_CREATED, TripEvent.Action.CREATED, 1L, actorId);
         return response;
     }
 
@@ -127,7 +127,8 @@ public class CommentService {
         }
 
         CommentResponse response = mapper.toCommentResponse(updated, currentMember, author);
-        publishCommentEvent(updated, TripEvent.EventType.COMMENT_UPDATED, TripEvent.Action.UPDATED, updated.getVersion());
+        publishCommentEvent(updated, TripEvent.EventType.COMMENT_UPDATED, TripEvent.Action.UPDATED,
+                updated.getVersion(), actorId);
         return response;
     }
 
@@ -155,7 +156,7 @@ public class CommentService {
 
         // Version tombstone cao hơn bản cuối đã lưu; không cần giữ một document đã xóa.
         publishCommentEvent(comment, TripEvent.EventType.COMMENT_DELETED, TripEvent.Action.DELETED,
-                comment.getVersion() + 1L);
+                comment.getVersion() + 1L, actorId);
     }
 
     private Pageable commentPage(int page, int size) {
@@ -280,10 +281,11 @@ public class CommentService {
         return responses;
     }
 
-    private void publishCommentEvent(Comment comment, TripEvent.EventType type, TripEvent.Action action, long version) {
+    private void publishCommentEvent(Comment comment, TripEvent.EventType type, TripEvent.Action action,
+                                     long version, ObjectId actorId) {
         TripEvent event = new TripEvent(UUID.randomUUID().toString(), type, comment.getTripId().toHexString(),
                 comment.getId().toHexString(), comment.getItemId().toHexString(), action, version, Instant.now(),
-                List.of(), List.of(comment.getItemId().toHexString()), List.of());
+                List.of(), List.of(comment.getItemId().toHexString()), List.of(), null, actorId.toHexString());
         events.publishAfterCommit(event);
     }
 }

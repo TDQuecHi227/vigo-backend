@@ -48,3 +48,9 @@ AUTH-ACCOUNT.md
 account-security.postman_collection.json
 
 /src/test/
+
+.agents/
+skills-lock.json
+AGENTS.md
+GLOSSARY.md
+.scratch/
