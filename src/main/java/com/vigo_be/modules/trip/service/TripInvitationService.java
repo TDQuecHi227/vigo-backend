@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import com.mongodb.MongoException;
 import com.vigo_be.infrastructure.sse.TripEvent;
 import com.vigo_be.infrastructure.sse.TripEventPublisher;
 import com.vigo_be.modules.interaction.service.contract.TripCollaborationGuard;
@@ -28,9 +29,11 @@ import com.vigo_be.modules.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.data.mongodb.MongoTransactionManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import lombok.extern.slf4j.Slf4j;
@@ -65,10 +68,7 @@ public class TripInvitationService {
         TripInvitationMailGateway mailGateway =
                 mailGateways.getIfAvailable();
 
-        TransactionTemplate transaction =
-                new TransactionTemplate(mongoTransactionManager);
-
-        CreatedInvitation created = transaction.execute(status ->
+        CreatedInvitation created = executeInvitationTransaction(status ->
                 createInTransaction(
                         tripId,
                         currentUserId,
@@ -113,6 +113,7 @@ public class TripInvitationService {
 
         Trip trip = findTrip(id);
         invitationAccess.requireCanInvite(id, actorId);
+        requireAvailableMemberSlot(id);
 
         if (request.getType() == TripInvitationType.EMAIL
                 && !emailAvailable) {
@@ -123,10 +124,7 @@ public class TripInvitationService {
         }
 
         Instant now = Instant.now();
-        Instant expiresAt = settings.resolveExpiresAt(
-                request.getExpiresAt(),
-                now
-        );
+        Instant expiresAt = settings.expiresAt(now);
 
         if (request.getType() == TripInvitationType.EMAIL) {
             requireEmailCanBeInvited(trip, request.getEmail(), now);
@@ -152,6 +150,8 @@ public class TripInvitationService {
                         : EmailDeliveryStatus.NOT_APPLICABLE
         );
 
+        // Luồng tham gia cũng ghi document Trip. Nếu thành viên thay đổi
+        // sau snapshot dùng để đếm chỗ, MongoDB hủy giao dịch bị xung đột.
         if (!invitationWrites.append(id, invitation, now)) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND,
@@ -176,7 +176,7 @@ public class TripInvitationService {
 
         Trip trip = findTrip(id);
         TripMember actor =
-                invitationAccess.requireCanInvite(id, actorId);
+                invitationAccess.requireCanListInvitations(id, actorId);
 
         Instant now = Instant.now();
 
@@ -242,10 +242,7 @@ public class TripInvitationService {
                         "Không tìm thấy người dùng"
                 ));
 
-        TransactionTemplate transaction =
-                new TransactionTemplate(mongoTransactionManager);
-
-        AcceptTripInvitationResponse result = transaction.execute(status ->
+        AcceptTripInvitationResponse result = executeInvitationTransaction(status ->
                 acceptInTransaction(tokenHash, actor)
         );
 
@@ -254,6 +251,20 @@ public class TripInvitationService {
         }
 
         return result;
+    }
+
+    private <T> T executeInvitationTransaction(TransactionCallback<T> callback) {
+        try {
+            return new TransactionTemplate(mongoTransactionManager).execute(callback);
+        } catch (RuntimeException exception) {
+            Throwable cause = NestedExceptionUtils.getMostSpecificCause(exception);
+            if (cause instanceof MongoException mongoException
+                    && mongoException.hasErrorLabel(MongoException.TRANSIENT_TRANSACTION_ERROR_LABEL)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Chuyến đi đang được cập nhật. Vui lòng tải lại và thử lại.", exception);
+            }
+            throw exception;
+        }
     }
 
     private AcceptTripInvitationResponse acceptInTransaction(
@@ -302,13 +313,7 @@ public class TripInvitationService {
             return response;
         }
 
-        long currentMemberCount = tripMemberRepository.countByTripId(trip.getId());
-        if (currentMemberCount >= MAX_TRIP_MEMBERS) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Chuyến đi đã đạt tối đa 15 thành viên"
-            );
-        }
+        requireAvailableMemberSlot(trip.getId());
 
         TripRole assignedRole = invitation.getRole() == TripRole.VIEWER
                 ? TripRole.VIEWER
@@ -353,6 +358,14 @@ public class TripInvitationService {
         response.setMember(tripMapper.toResponse(savedMember));
         response.setAlreadyMember(false);
         return response;
+    }
+
+    private void requireAvailableMemberSlot(ObjectId tripId) {
+        if (tripMemberRepository.countByTripId(tripId) >= MAX_TRIP_MEMBERS) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Chuyến đi đã đạt tối đa " + MAX_TRIP_MEMBERS + " thành viên");
+        }
     }
 
     private Trip findTripByTokenHash(String tokenHash) {

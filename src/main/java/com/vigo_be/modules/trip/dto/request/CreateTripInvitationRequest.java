@@ -1,14 +1,13 @@
 package com.vigo_be.modules.trip.dto.request;
 
-import java.time.Instant;
 import java.util.Locale;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.vigo_be.modules.trip.model.TripMember.TripRole;
 import com.vigo_be.modules.trip.model.embedded.TripInvitation.TripInvitationType;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
@@ -18,6 +17,7 @@ import lombok.Setter;
 @Getter
 @Setter
 @NoArgsConstructor
+@JsonIgnoreProperties("expiresAt")
 public class CreateTripInvitationRequest {
 
     @NotNull(message = "Invitation type is required")
@@ -29,9 +29,6 @@ public class CreateTripInvitationRequest {
 
     @NotNull(message = "Role is required")
     private TripRole role = TripRole.MEMBER;
-
-    @Future(message = "Expiration must be in the future")
-    private Instant expiresAt;
 
     public void setEmail(String email) {
         this.email = email == null ? null : email.strip().toLowerCase(Locale.ROOT);

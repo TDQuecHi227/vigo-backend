@@ -2,6 +2,7 @@ package com.vigo_be.modules.photo.service;
 
 import com.cloudinary.Cloudinary;
 import com.cloudinary.utils.ObjectUtils;
+import com.mongodb.MongoException;
 import com.vigo_be.infrastructure.integration.cloudinary.CloudinarySettings;
 import com.vigo_be.modules.photo.dto.TripPhotoResponse;
 import com.vigo_be.modules.photo.model.TripPhoto;
@@ -12,11 +13,15 @@ import com.vigo_be.modules.trip.model.embedded.ItineraryDay;
 import com.vigo_be.modules.trip.model.embedded.ItineraryItem;
 import com.vigo_be.modules.trip.repository.TripMemberRepository;
 import com.vigo_be.modules.trip.repository.TripRepository;
+import com.vigo_be.modules.trip.service.TripWriteFence;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.bson.types.ObjectId;
-import org.springframework.dao.DataAccessException;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.data.mongodb.MongoTransactionManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -27,6 +32,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class TripPhotoService {
@@ -39,6 +45,9 @@ public class TripPhotoService {
     private final TripPhotoRepository photos;
     private final TripRepository trips;
     private final TripMemberRepository members;
+    private final TripWriteFence tripWriteFence;
+    private final MongoTransactionManager mongoTransactionManager;
+    private final TripPhotoCleanup photoCleanup;
 
     public List<TripPhotoResponse> listPhotos(String tripId, String itemId, String currentUserId) {
         ObjectId parsedTripId = parseId(tripId, "tripId");
@@ -119,11 +128,20 @@ public class TripPhotoService {
         photo.setCreatedAt(Instant.now());
 
         try {
-            photos.insert(photo);
-        } catch (DataAccessException ex) {
-            // The image is external to MongoDB, so remove it if metadata could not be
-            // saved.
-            deleteUploadedAsset(publicId);
+            new TransactionTemplate(mongoTransactionManager).executeWithoutResult(status -> {
+                if (!tripWriteFence.touchExistingTrip(parsedTripId)) {
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy chuyến đi.");
+                }
+                requireCanUpload(requireMember(parsedTripId, actorId));
+                requireItem(parsedTripId, parsedItemId);
+                photos.insert(photo);
+            });
+        } catch (RuntimeException ex) {
+            Throwable cause = NestedExceptionUtils.getMostSpecificCause(ex);
+            if (!(cause instanceof MongoException failure
+                    && failure.hasErrorLabel(MongoException.UNKNOWN_TRANSACTION_COMMIT_RESULT_LABEL))) {
+                deleteUploadedAsset(publicId);
+            }
             throw ex;
         }
 
@@ -152,8 +170,7 @@ public class TripPhotoService {
                     "Chỉ người tải ảnh lên hoặc organizer mới được xóa ảnh.");
         }
 
-        cloudinarySettings.requireEnabled();
-        destroyAsset(photo.getCloudinaryPublicId());
+        photoCleanup.destroyAsset(photo.getCloudinaryPublicId());
         photos.delete(photo);
     }
 
@@ -315,11 +332,7 @@ public class TripPhotoService {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                         "Cloudinary chưa xác nhận xóa ảnh.");
             }
-        } catch (ResponseStatusException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "Không thể xóa ảnh khỏi Cloudinary. Vui lòng thử lại.");
         }
     }
+
 }

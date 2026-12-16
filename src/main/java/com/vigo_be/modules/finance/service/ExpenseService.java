@@ -150,9 +150,25 @@ public class ExpenseService {
         expense.setShares(shares);
         expense.setCategory(category != null ? category : Expense.ExpenseCategory.OTHER);
         expense.setExpenseDate(expenseDate != null ? expenseDate : now);
-        expense.setItineraryItemId(itineraryItemIdStr == null || itineraryItemIdStr.isBlank() ? null
-                : access.parseObjectId(itineraryItemIdStr, "itineraryItemId"));
+        expense.setItineraryItemId(resolveItineraryItemId(tripId, expense.getItineraryItemId(), itineraryItemIdStr));
         expense.setUpdatedAt(now);
+    }
+
+    private ObjectId resolveItineraryItemId(ObjectId tripId, ObjectId previousItemId, String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        ObjectId itemId = access.parseObjectId(value, "itineraryItemId");
+        var days = access.requireTrip(tripId).getItineraryDays();
+        if (days == null || days.stream().filter(day -> day.getItems() != null)
+                .flatMap(day -> day.getItems().stream()).noneMatch(item -> itemId.equals(item.getId()))) {
+            // Một khoản chi cũ có thể trỏ tới hoạt động đã bị xóa trước khi có luồng dọn dữ liệu.
+            if (itemId.equals(previousItemId)) {
+                return null;
+            }
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy hoạt động trong chuyến đi.");
+        }
+        return itemId;
     }
 
     private Set<ObjectId> collectUserIds(List<Expense> expenses) {
