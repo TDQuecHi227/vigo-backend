@@ -224,11 +224,11 @@ public class FoodSuggestionScorer {
                     : "Cách trung tâm ";
             reasons.add(prefix + formatDistance(distanceMeters));
         }
-        boolean exactSlot = matchedByGoongKeyword
-                || (place.getMealSlots() != null && place.getMealSlots().contains(targetSlot));
-        if (exactSlot) {
+        if (place.getMealSlots() != null && place.getMealSlots().contains(targetSlot)) {
             reasons.add("Phù hợp " + targetSlot.label().toLowerCase(Locale.ROOT)
                     + " (" + targetSlot.timeRangeLabel() + ")");
+        } else if (matchedByGoongKeyword) {
+            reasons.add("Tìm theo từ khóa " + targetSlot.label().toLowerCase(Locale.ROOT));
         }
         if (place.getSpecialties() != null && !place.getSpecialties().isEmpty()) {
             List<String> top = place.getSpecialties().stream().limit(2).toList();

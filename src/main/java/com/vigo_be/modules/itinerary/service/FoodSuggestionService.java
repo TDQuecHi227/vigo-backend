@@ -1,16 +1,17 @@
 package com.vigo_be.modules.itinerary.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.vigo_be.infrastructure.integration.maps.GoongClient;
 import com.vigo_be.infrastructure.integration.maps.GoongResponse;
 import com.vigo_be.modules.itinerary.dto.response.FoodSuggestionItemResponse;
@@ -40,8 +41,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class FoodSuggestionService {
 
     private static final int MIN_CURATED_CANDIDATES = 5;
-    private static final long GOONG_CACHE_TTL_MS = 5 * 60 * 1000L;
-    private static final int GOONG_CACHE_MAX_SIZE = 200;
+    private static final int MAX_GOONG_DETAIL_REQUESTS = 4;
 
     private final TripRepository tripRepository;
     private final TripMemberService tripMemberService;
@@ -50,7 +50,10 @@ public class FoodSuggestionService {
     private final GoongClient goongClient;
     private final FoodSuggestionScorer scorer;
 
-    private final Map<String, CachedGoongResult> goongCache = new ConcurrentHashMap<>();
+    private final Cache<GoongSearch, List<Place>> goongCache = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofMinutes(5))
+            .maximumSize(200)
+            .build();
 
     public FoodSuggestionsResponse getSuggestions(
             String tripId,
@@ -81,42 +84,36 @@ public class FoodSuggestionService {
                 ? List.of()
                 : placeRepository.findByDestinationKeyAndIsCuratedLocalTrue(destinationKey);
 
-        long exactCuratedCount = curated.stream()
-                .filter(p -> p.getMealSlots() != null && p.getMealSlots().contains(targetSlot))
-                .count();
-
-        boolean goongFallbackUsed = false;
-        String warning = null;
-        List<Place> goongCandidates = List.of();
-
-        if (exactCuratedCount < MIN_CURATED_CANDIDATES
-                && anchor.latitude() != null
-                && anchor.longitude() != null) {
-            GoongFetchResult fetched = fetchGoongFallback(
-                    anchor.latitude(), anchor.longitude(), targetSlot, clampedRadius,
-                    (int) Math.max(2, MIN_CURATED_CANDIDATES - exactCuratedCount));
-            goongCandidates = fetched.places();
-            goongFallbackUsed = fetched.used();
-            warning = fetched.warning();
-        }
-
         Set<String> seenIds = new HashSet<>();
         Set<String> seenExternal = new HashSet<>();
         List<Candidate> allCandidates = new ArrayList<>();
-
-        for (Place p : curated) {
-            if (isValidPlace(p) && markSeen(p, seenIds, seenExternal)) {
-                allCandidates.add(new Candidate(p, false));
-            }
+        for (Place place : curated) {
+            addCandidate(place, false, anchor, clampedRadius, seenIds, seenExternal, allCandidates);
         }
-        for (Place p : goongCandidates) {
-            if (isValidPlace(p) && markSeen(p, seenIds, seenExternal)) {
-                allCandidates.add(new Candidate(p, true));
+        long exactCuratedCount = allCandidates.stream().map(Candidate::place)
+                .filter(place -> place.getMealSlots() != null && place.getMealSlots().contains(targetSlot))
+                .count();
+
+        String warning = null;
+        int localCount = allCandidates.size();
+        int missing = Math.min(clampedLimit, MIN_CURATED_CANDIDATES) - (int) exactCuratedCount;
+        if (missing > 0
+                && anchor.latitude() != null
+                && anchor.longitude() != null) {
+            GoongFetchResult fetched = fetchGoongFallback(new GoongSearch(
+                    anchor.latitude(), anchor.longitude(), targetSlot, clampedRadius, missing));
+            for (Place place : fetched.places()) {
+                addCandidate(place, true, anchor, clampedRadius, seenIds, seenExternal, allCandidates);
+            }
+            if (fetched.failed()) {
+                warning = allCandidates.isEmpty()
+                        ? "Dịch vụ bản đồ tạm bận và chưa có gợi ý nội bộ phù hợp."
+                        : "Dịch vụ bản đồ tạm bận, đang hiển thị các gợi ý hiện có.";
             }
         }
 
         List<FoodSuggestionItemResponse> ranked = allCandidates.stream()
-                .map(c -> scoreCandidate(c.place(), c.fromGoong(), anchor, targetSlot, clampedRadius))
+                .map(candidate -> scoreCandidate(candidate, anchor.source(), targetSlot, clampedRadius))
                 .sorted(Comparator.comparingDouble(FoodSuggestionItemResponse::score).reversed()
                         .thenComparing(FoodSuggestionItemResponse::distanceMeters,
                                 Comparator.nullsLast(Long::compareTo))
@@ -135,24 +132,31 @@ public class FoodSuggestionService {
                 targetSlot.label(),
                 destinationKey,
                 anchor,
-                goongFallbackUsed,
+                allCandidates.size() > localCount,
                 warning,
                 ranked);
     }
 
-    private FoodSuggestionItemResponse scoreCandidate(
-            Place place,
-            boolean fromGoong,
-            AnchorInfo anchor,
-            MealSlot targetSlot,
-            int radiusMeters) {
-        Long distance = (anchor.latitude() != null && anchor.longitude() != null)
-                ? scorer.haversineMeters(anchor.latitude(), anchor.longitude(),
-                        place.getLatitude(), place.getLongitude())
-                : null;
-        double score = scorer.computeScore(distance, radiusMeters, place, targetSlot, fromGoong);
+    private void addCandidate(Place place, boolean fromGoong, AnchorInfo anchor, int radiusMeters,
+            Set<String> seenIds, Set<String> seenExternal, List<Candidate> candidates) {
+        if (!isValidPlace(place)) {
+            return;
+        }
+        Long distance = anchor.latitude() == null || anchor.longitude() == null
+                ? null
+                : scorer.haversineMeters(anchor.latitude(), anchor.longitude(), place.getLatitude(), place.getLongitude());
+        if ((distance == null || distance <= radiusMeters) && markSeen(place, seenIds, seenExternal)) {
+            candidates.add(new Candidate(place, fromGoong, distance));
+        }
+    }
+
+    private FoodSuggestionItemResponse scoreCandidate(Candidate candidate, String anchorSource,
+            MealSlot targetSlot, int radiusMeters) {
+        Place place = candidate.place();
+        Long distance = candidate.distanceMeters();
+        double score = scorer.computeScore(distance, radiusMeters, place, targetSlot, candidate.fromGoong());
         List<String> reasons = scorer.buildMatchReasons(
-                distance, anchor.source(), targetSlot, place, fromGoong);
+                distance, anchorSource, targetSlot, place, candidate.fromGoong());
         return new FoodSuggestionItemResponse(
                 place.getId() != null ? place.getId().toHexString() : null,
                 place.getExternalPlaceId(),
@@ -174,76 +178,92 @@ public class FoodSuggestionService {
                 reasons);
     }
 
-    private GoongFetchResult fetchGoongFallback(
-            double lat,
-            double lon,
-            MealSlot slot,
-            int radiusMeters,
-            int maxResolve) {
-        String cacheKey = String.format(Locale.ROOT, "%.3f,%.3f:%s:%d", lat, lon, slot.name(), radiusMeters);
-        long nowMs = System.currentTimeMillis();
-        CachedGoongResult cached = goongCache.get(cacheKey);
-        if (cached != null && nowMs - cached.cachedAtMs() < GOONG_CACHE_TTL_MS) {
-            return new GoongFetchResult(cached.places(), !cached.places().isEmpty(), null);
+    private GoongFetchResult fetchGoongFallback(GoongSearch search) {
+        List<Place> cached = goongCache.getIfPresent(search);
+        if (cached != null) {
+            return new GoongFetchResult(cached, false);
         }
 
+        List<Place> resolved = new ArrayList<>();
         try {
             GoongResponse.AutocompleteResponse auto = goongClient.autocomplete(
-                    slot.goongKeyword(), lat, lon, radiusMeters, 8);
-            List<Place> resolved = new ArrayList<>();
+                    search.slot().goongKeyword(), search.latitude(), search.longitude(), search.radiusMeters(), 8);
+            if (!"OK".equalsIgnoreCase(auto.status())
+                    && !("ZERO_RESULTS".equalsIgnoreCase(auto.status()) && auto.predictions().isEmpty())) {
+                throw new PlaceException(HttpStatus.BAD_GATEWAY, "PLACES_PROVIDER_ERROR",
+                        "Goong trả trạng thái tìm kiếm không thành công.");
+            }
+
             Instant now = Instant.now();
+            Set<String> attemptedIds = new HashSet<>();
             for (GoongResponse.Prediction prediction : auto.predictions()) {
-                if (resolved.size() >= maxResolve) {
+                if (resolved.size() >= search.limit() || attemptedIds.size() >= MAX_GOONG_DETAIL_REQUESTS) {
                     break;
                 }
-                if (prediction == null || prediction.placeId() == null || prediction.placeId().isBlank()) {
+                if (prediction.placeId() == null || prediction.placeId().isBlank()
+                        || !attemptedIds.add(prediction.placeId().strip())) {
                     continue;
                 }
                 try {
-                    GoongResponse.PlaceDetailResponse detailResp = goongClient.details(prediction.placeId());
-                    GoongResponse.PlaceDetailResult detail = detailResp == null ? null : detailResp.result();
-                    if (detail == null || detail.geometry() == null || detail.geometry().location() == null) {
-                        continue;
+                    Place place = resolveGoongFoodPlace(prediction, search, now);
+                    if (place != null) {
+                        resolved.add(place);
                     }
-                    Double dLat = detail.geometry().location().lat();
-                    Double dLon = detail.geometry().location().lng();
-                    if (!isValidLatLon(dLat, dLon)) {
-                        continue;
+                } catch (PlaceException ex) {
+                    if (ex.getStatus() != HttpStatus.NOT_FOUND) {
+                        throw ex;
                     }
-                    Place p = new Place();
-                    p.setProvider(PlaceProvider.GOONG);
-                    p.setExternalPlaceId(detail.placeId() != null ? detail.placeId() : prediction.placeId());
-                    p.setName(detail.name() != null ? detail.name() : detail.formattedAddress());
-                    p.setAddress(detail.formattedAddress());
-                    p.setLatitude(dLat);
-                    p.setLongitude(dLon);
-                    p.setCategories(detail.types());
-                    p.setRating(detail.rating());
-                    p.setPriceLevel(detail.priceLevel());
-                    p.setPhone(detail.formattedPhoneNumber());
-                    p.setWebsite(detail.website());
-                    p.setOpeningHours(detail.openingHours());
-                    p.setSourceAttribution("Powered by Goong Maps");
-                    p.setSourceUrl("https://goong.io/");
-                    resolved.add(placeWriteRepository.resolve(p, now));
-                } catch (RuntimeException singleEx) {
-                    log.debug("Skipping Goong place detail {}: {}", prediction.placeId(), singleEx.getMessage());
                 }
             }
-            if (goongCache.size() >= GOONG_CACHE_MAX_SIZE) {
-                goongCache.clear();
-            }
-            goongCache.put(cacheKey, new CachedGoongResult(List.copyOf(resolved), nowMs));
-            return new GoongFetchResult(resolved, !resolved.isEmpty(), null);
+            List<Place> result = List.copyOf(resolved);
+            goongCache.put(search, result);
+            return new GoongFetchResult(result, false);
         } catch (PlaceException ex) {
-            log.warn("Goong fallback degraded ({}): {}", ex.getCode(), ex.getMessage());
-            return new GoongFetchResult(List.of(), false,
-                    "Dịch vụ bản đồ tạm bận, đang hiển thị danh sách gợi ý nội bộ.");
+            log.warn("Goong food suggestions degraded: {}", ex.getCode());
+            return new GoongFetchResult(List.copyOf(resolved), true);
         } catch (RuntimeException ex) {
-            log.warn("Goong fallback failed: {}", ex.getMessage());
-            return new GoongFetchResult(List.of(), false,
-                    "Dịch vụ bản đồ tạm bận, đang hiển thị danh sách gợi ý nội bộ.");
+            log.warn("Goong food suggestions failed: {}", ex.getClass().getSimpleName());
+            return new GoongFetchResult(List.copyOf(resolved), true);
         }
+    }
+
+    private Place resolveGoongFoodPlace(GoongResponse.Prediction prediction, GoongSearch search, Instant now) {
+        String predictedId = prediction.placeId().strip();
+        GoongResponse.PlaceDetailResponse response = goongClient.details(predictedId);
+        if ("ZERO_RESULTS".equalsIgnoreCase(response.status()) || "NOT_FOUND".equalsIgnoreCase(response.status())) {
+            return null;
+        }
+        if (!"OK".equalsIgnoreCase(response.status())) {
+            throw new PlaceException(HttpStatus.BAD_GATEWAY, "PLACES_PROVIDER_ERROR",
+                    "Goong trả trạng thái xem chi tiết không thành công.");
+        }
+        GoongResponse.PlaceDetailResult detail = response.result();
+        if (detail == null || detail.geometry() == null || detail.geometry().location() == null) {
+            return null;
+        }
+        Double latitude = detail.geometry().location().lat();
+        Double longitude = detail.geometry().location().lng();
+        if (!isValidLatLon(latitude, longitude) || scorer.haversineMeters(
+                search.latitude(), search.longitude(), latitude, longitude) > search.radiusMeters()) {
+            return null;
+        }
+        Place place = new Place();
+        place.setProvider(PlaceProvider.GOONG);
+        place.setExternalPlaceId(detail.placeId() == null || detail.placeId().isBlank()
+                ? predictedId : detail.placeId().strip());
+        place.setName(detail.name() == null || detail.name().isBlank() ? detail.formattedAddress() : detail.name());
+        place.setAddress(detail.formattedAddress());
+        place.setLatitude(latitude);
+        place.setLongitude(longitude);
+        place.setCategories(detail.types());
+        place.setRating(detail.rating());
+        place.setPriceLevel(detail.priceLevel());
+        place.setPhone(detail.formattedPhoneNumber());
+        place.setWebsite(detail.website());
+        place.setOpeningHours(detail.openingHours());
+        place.setSourceAttribution("Powered by Goong Maps");
+        place.setSourceUrl("https://goong.io/");
+        return isValidPlace(place) ? placeWriteRepository.resolve(place, now) : null;
     }
 
     private AnchorInfo resolveAnchor(Trip trip, ItineraryDay day, ObjectId targetItemId) {
@@ -344,12 +364,12 @@ public class FoodSuggestionService {
     private record ItemMatch(ItineraryDay day, ItineraryItem item) {
     }
 
-    private record Candidate(Place place, boolean fromGoong) {
+    private record Candidate(Place place, boolean fromGoong, Long distanceMeters) {
     }
 
-    private record CachedGoongResult(List<Place> places, long cachedAtMs) {
+    private record GoongSearch(double latitude, double longitude, MealSlot slot, int radiusMeters, int limit) {
     }
 
-    private record GoongFetchResult(List<Place> places, boolean used, String warning) {
+    private record GoongFetchResult(List<Place> places, boolean failed) {
     }
 }

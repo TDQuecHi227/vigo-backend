@@ -154,6 +154,10 @@ public class TripPhotoService {
         ObjectId parsedPhotoId = parseId(photoId, "photoId");
         ObjectId actorId = parseId(currentUserId, "userId");
         TripMember member = requireMember(parsedTripId, actorId);
+        if (member.getRole() == TripMember.TripRole.VIEWER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Người xem không được xóa ảnh.");
+        }
+
         TripPhoto photo = photos.findByIdAndTripIdAndItineraryItemId(
                 parsedPhotoId, parsedTripId, parsedItemId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
@@ -307,14 +311,30 @@ public class TripPhotoService {
             return;
         }
         try {
-            photoCleanup.destroyAsset(publicId);
-        } catch (RuntimeException destroyFailure) {
-            try {
-                photoCleanup.queueFailedUploadDeletion(publicId);
-            } catch (RuntimeException queueFailure) {
-                log.warn("Could not queue cleanup of an unsuccessful photo upload: publicId={}", publicId);
-            }
+            cloudinary.uploader().destroy(publicId, ObjectUtils.asMap(
+                    "resource_type", "image",
+                    "type", "authenticated"));
+        } catch (Exception ignored) {
+            // Keep the original failure; the orphaned public ID can be cleaned from
+            // Cloudinary later.
         }
     }
 
+    private void destroyAsset(String publicId) {
+        try {
+            Map<?, ?> result = cloudinary.uploader().destroy(
+                    publicId, ObjectUtils.asMap(
+                            "resource_type", "image",
+                            "type", "authenticated"));
+            String status = stringValue(result.get("result"));
+            if (!"ok".equalsIgnoreCase(status)
+                    && !"not found".equalsIgnoreCase(status)) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                        "Cloudinary chưa xác nhận xóa ảnh.");
+            }
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "Không thể xóa ảnh khỏi Cloudinary. Vui lòng thử lại.");
+        }
+    }
 }
