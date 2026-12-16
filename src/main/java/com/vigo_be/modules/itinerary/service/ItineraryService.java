@@ -24,6 +24,7 @@ import com.vigo_be.modules.itinerary.dto.response.ItineraryResponse;
 import com.vigo_be.modules.trip.dto.response.ItineraryDayResponse;
 import com.vigo_be.modules.trip.dto.response.TripResponse;
 import com.vigo_be.modules.trip.service.TripService;
+import com.vigo_be.modules.trip.service.TripDataCleanup;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import com.vigo_be.modules.itinerary.dto.request.CreateItineraryItemRequest;
@@ -60,6 +61,7 @@ public class ItineraryService {
         private final TripCollaborationGuard collaborationGuard;
         private final TripEventPublisher events;
         private final InteractionCleanup interactionCleanup;
+        private final TripDataCleanup tripDataCleanup;
         private final ItineraryPreviewTokenService previewTokenService;
         private final PlaceLookup placeLookup;
 
@@ -517,6 +519,7 @@ public class ItineraryService {
 
                 // Xóa cascade dữ liệu Interaction trong cùng transaction
                 interactionCleanup.deleteForItems(parsedTripId, List.of(parsedItemId));
+                tripDataCleanup.deleteForItems(parsedTripId, List.of(parsedItemId));
 
                 List<ItineraryItem> items = new ArrayList<>(day.getItems());
                 items.removeIf(i -> parsedItemId.equals(i.getId()));
