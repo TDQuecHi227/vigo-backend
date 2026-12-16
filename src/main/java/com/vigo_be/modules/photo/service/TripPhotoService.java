@@ -332,7 +332,9 @@ public class TripPhotoService {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                         "Cloudinary chưa xác nhận xóa ảnh.");
             }
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "Không thể xóa ảnh khỏi Cloudinary. Vui lòng thử lại.");
         }
     }
-
 }
