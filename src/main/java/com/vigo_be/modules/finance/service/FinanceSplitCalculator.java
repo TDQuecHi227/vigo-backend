@@ -24,6 +24,8 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 public class FinanceSplitCalculator {
 
+    private static final int OPTIMAL_TRANSFER_MEMBER_LIMIT = 15;
+
     public record MemberBalance(ObjectId userId, long totalPaid, long totalShare, long confirmedSent,
             long confirmedReceived, long netBalance) {
     }
@@ -88,16 +90,107 @@ public class FinanceSplitCalculator {
             acc.computeIfAbsent(s.getToMemberId(), k -> new long[4])[3] += s.getAmount().longValue();
         }
         List<MemberBalance> balances = new ArrayList<>();
-        PriorityQueue<Object[]> creditors = new PriorityQueue<>(queueOrder());
-        PriorityQueue<Object[]> debtors = new PriorityQueue<>(queueOrder());
+        List<MemberBalance> nonZero = new ArrayList<>();
+        long totalSum = 0;
         for (Map.Entry<ObjectId, long[]> en : acc.entrySet()) {
             long[] a = en.getValue();
             long net = a[0] - a[1] + a[2] - a[3];
-            balances.add(new MemberBalance(en.getKey(), a[0], a[1], a[2], a[3], net));
-            if (net > 0) {
-                creditors.add(new Object[] { en.getKey(), net });
-            } else if (net < 0) {
-                debtors.add(new Object[] { en.getKey(), -net });
+            MemberBalance mb = new MemberBalance(en.getKey(), a[0], a[1], a[2], a[3], net);
+            balances.add(mb);
+            if (net != 0) {
+                nonZero.add(mb);
+                totalSum += net;
+            }
+        }
+        List<Transfer> transfers;
+        if (nonZero.isEmpty()) {
+            transfers = List.of();
+        } else if (nonZero.size() <= OPTIMAL_TRANSFER_MEMBER_LIMIT && totalSum == 0) {
+            transfers = optimalTransfers(nonZero);
+        } else {
+            transfers = greedyTransfers(nonZero);
+        }
+        return new BalanceComputation(balances, transfers);
+    }
+
+    private List<Transfer> optimalTransfers(List<MemberBalance> nonZero) {
+        List<MemberBalance> sorted = new ArrayList<>(nonZero);
+        sorted.sort(Comparator.comparing(m -> m.userId().toHexString()));
+        int n = sorted.size();
+        int totalMasks = 1 << n;
+        int fullMask = totalMasks - 1;
+        long[] bal = new long[n];
+        for (int i = 0; i < n; i++) {
+            bal[i] = sorted.get(i).netBalance();
+        }
+        long[] subsetSum = new long[totalMasks];
+        for (int mask = 1; mask < totalMasks; mask++) {
+            int lsb = mask & -mask;
+            subsetSum[mask] = subsetSum[mask ^ lsb] + bal[Integer.numberOfTrailingZeros(lsb)];
+        }
+        int[] dp = new int[totalMasks];
+        int[] choice = new int[totalMasks];
+        for (int mask = 1; mask < totalMasks; mask++) {
+            if (subsetSum[mask] != 0) {
+                continue;
+            }
+            dp[mask] = 1;
+            choice[mask] = mask;
+            int maxPossible = Integer.bitCount(mask) / 2;
+            if (maxPossible <= 1) {
+                continue;
+            }
+            int lsb = mask & -mask;
+            int rest = mask ^ lsb;
+            for (int subRest = (rest - 1) & rest; subRest > 0; subRest = (subRest - 1) & rest) {
+                int sub = subRest | lsb;
+                if (subsetSum[sub] == 0) {
+                    int candidate = dp[sub] + dp[mask ^ sub];
+                    if (candidate > dp[mask]) {
+                        dp[mask] = candidate;
+                        choice[mask] = sub;
+                        if (candidate == maxPossible) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        List<Integer> groups = new ArrayList<>();
+        collectZeroSumGroups(fullMask, choice, groups);
+        List<Transfer> transfers = new ArrayList<>();
+        for (int groupMask : groups) {
+            List<MemberBalance> groupMembers = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                if ((groupMask & (1 << i)) != 0) {
+                    groupMembers.add(sorted.get(i));
+                }
+            }
+            transfers.addAll(greedyTransfers(groupMembers));
+        }
+        transfers.sort(Comparator.comparingLong(Transfer::amount).reversed()
+                .thenComparing(t -> t.from().toHexString())
+                .thenComparing(t -> t.to().toHexString()));
+        return transfers;
+    }
+
+    private void collectZeroSumGroups(int mask, int[] choice, List<Integer> groups) {
+        if (choice[mask] == mask) {
+            groups.add(mask);
+            return;
+        }
+        collectZeroSumGroups(choice[mask], choice, groups);
+        collectZeroSumGroups(mask ^ choice[mask], choice, groups);
+    }
+
+    private List<Transfer> greedyTransfers(List<MemberBalance> nonZero) {
+        PriorityQueue<Object[]> creditors = new PriorityQueue<>(queueOrder());
+        PriorityQueue<Object[]> debtors = new PriorityQueue<>(queueOrder());
+        for (MemberBalance m : nonZero) {
+            if (m.netBalance() > 0) {
+                creditors.add(new Object[] { m.userId(), m.netBalance() });
+            } else if (m.netBalance() < 0) {
+                debtors.add(new Object[] { m.userId(), -m.netBalance() });
             }
         }
         List<Transfer> transfers = new ArrayList<>();
@@ -115,7 +208,7 @@ public class FinanceSplitCalculator {
                 creditors.add(c);
             }
         }
-        return new BalanceComputation(balances, transfers);
+        return transfers;
     }
 
     private Comparator<Object[]> queueOrder() {
