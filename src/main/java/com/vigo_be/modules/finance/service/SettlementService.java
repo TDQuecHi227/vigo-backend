@@ -28,6 +28,11 @@ import com.vigo_be.modules.trip.model.TripMember.TripRole;
 import com.vigo_be.modules.user.model.User;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +46,7 @@ public class SettlementService {
     private final SettlementRepository settlementRepository;
     private final FinanceAccessHelper access;
     private final FinanceSplitCalculator calculator;
+    private final MongoTemplate mongoTemplate;
 
     public TripBalancesResponse getBalances(String tripIdStr, String currentUserIdStr) {
         ObjectId tripId = access.parseObjectId(tripIdStr, "tripId");
@@ -138,6 +144,12 @@ public class SettlementService {
         if (request.getAmount() == null || request.getAmount() <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Số tiền phải lớn hơn 0");
         }
+        access.acquireWriteGuard(tripId);
+        caller = access.requireWriteMember(tripId, userId);
+        if (caller.getRole() != TripRole.ORGANIZER && !fromId.equals(userId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Bạn chỉ có thể ghi nhận giao dịch chuyển tiền của chính mình");
+        }
         Map<ObjectId, TripMember> members = access.loadTripMembersMap(tripId);
         if (!members.containsKey(fromId) || !members.containsKey(toId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Người chuyển hoặc người nhận không thuộc chuyến đi");
@@ -183,6 +195,8 @@ public class SettlementService {
         ObjectId settlementId = access.parseObjectId(settlementIdStr, "settlementId");
         ObjectId userId = access.parseObjectId(currentUserIdStr, "userId");
         access.requireTripMember(tripId, userId);
+        access.acquireWriteGuard(tripId);
+        access.requireTripMember(tripId, userId);
         Settlement s = settlementRepository.findByIdAndTripId(settlementId, tripId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy yêu cầu quyết toán"));
         if (!userId.equals(s.getToMemberId())) {
@@ -192,12 +206,21 @@ public class SettlementService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Yêu cầu quyết toán này đã được xử lý trước đó");
         }
         Instant now = Instant.now();
-        s.setStatus(target);
-        s.setUpdatedAt(now);
+        Query query = Query.query(Criteria.where("_id").is(settlementId)
+                .and("tripId").is(tripId)
+                .and("toMemberId").is(userId)
+                .and("status").is(SettlementStatus.PENDING_CONFIRMATION));
+        Update update = new Update()
+                .set("status", target)
+                .set("updatedAt", now);
         if (target == SettlementStatus.CONFIRMED) {
-            s.setConfirmAt(now);
+            update.set("confirmAt", now);
         }
-        Settlement saved = settlementRepository.save(s);
+        Settlement saved = mongoTemplate.findAndModify(query, update,
+                FindAndModifyOptions.options().returnNew(true), Settlement.class);
+        if (saved == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Yêu cầu quyết toán này đã được xử lý trước đó");
+        }
         access.publishFinanceEvent(tripId, saved.getId(), userId, action);
         return toResponse(saved, access.loadUsersMap(Set.of(s.getFromMemberId(), s.getToMemberId())));
     }

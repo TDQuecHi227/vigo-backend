@@ -25,6 +25,7 @@ import com.vigo_be.modules.interaction.model.embedded.VoteOption;
 import com.vigo_be.modules.interaction.repository.VoteLifecycleWriteRepository;
 import com.vigo_be.modules.interaction.repository.VoteRepository;
 import com.vigo_be.modules.interaction.service.contract.InteractionItem;
+import com.vigo_be.modules.trip.model.TripMember;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
 import org.springframework.http.HttpStatus;
@@ -45,7 +46,7 @@ public class VoteLifecycleService {
     @Transactional(transactionManager = "mongoTransactionManager")
     public VoteResponse close(String tripId, String voteId, String actorId, String key, VoteVersionRequest request) {
         Decision decision = prepare(tripId, voteId, actorId, key, "close", request.getExpectedVersion(),
-                requests.fingerprint(request.getExpectedVersion()));
+                requests.fingerprint(request.getExpectedVersion()), false);
         if (decision.replay != null) {
             return decision.replay.getResponse();
         }
@@ -61,7 +62,7 @@ public class VoteLifecycleService {
     @Transactional(transactionManager = "mongoTransactionManager")
     public VoteResponse reopen(String tripId, String voteId, String actorId, String key, VoteDeadlineRequest request) {
         Decision decision = prepare(tripId, voteId, actorId, key, "reopen", request.getExpectedVersion(),
-                requests.fingerprint(request.getExpectedVersion(), request.getExpiresAt()));
+                requests.fingerprint(request.getExpectedVersion(), request.getExpiresAt()), false);
         if (decision.replay != null) {
             return decision.replay.getResponse();
         }
@@ -93,7 +94,7 @@ public class VoteLifecycleService {
         ObjectId optionId = InteractionValidation.parseId(request.getOptionId(), "optionId");
         InteractionValidation.requireExpectedVersion(request.getExpectedItemVersion());
         Decision decision = prepare(tripId, voteId, actorId, key, "confirm", request.getExpectedVersion(),
-                requests.fingerprint(request.getExpectedVersion(), request.getExpectedItemVersion(), optionId));
+                requests.fingerprint(request.getExpectedVersion(), request.getExpectedItemVersion(), optionId), true);
         if (decision.replay != null) {
             if (decision.replay.getConfirmedItem() == null) {
                 throw InteractionException.dataNotReady();
@@ -132,7 +133,7 @@ public class VoteLifecycleService {
     @Transactional(transactionManager = "mongoTransactionManager")
     public VoteResponse cancel(String tripId, String voteId, String actorId, String key, VoteVersionRequest request) {
         Decision decision = prepare(tripId, voteId, actorId, key, "cancel", request.getExpectedVersion(),
-                requests.fingerprint(request.getExpectedVersion()));
+                requests.fingerprint(request.getExpectedVersion()), false);
         if (decision.replay != null) {
             return decision.replay.getResponse();
         }
@@ -291,23 +292,19 @@ public class VoteLifecycleService {
     // Replay phải kiểm tra quyền hiện tại nhưng không yêu cầu version mới:
     // một request đã commit đương nhiên đã làm version thay đổi.
     private Decision prepare(String tripId, String voteId, String actorId, String key, String action,
-            Long expectedVersion, String payloadHash) {
+            Long expectedVersion, String payloadHash, boolean organizerOnly) {
         ObjectId trip = InteractionValidation.parseId(tripId, "tripId");
         ObjectId id = InteractionValidation.parseId(voteId, "voteId");
         ObjectId actor = InteractionValidation.parseId(actorId, "actorUserId");
         InteractionValidation.requireExpectedVersion(expectedVersion);
         String requestId = requests.requestId(actor, "/trips/" + trip + "/votes/" + id + "/" + action, key);
-        access.requireOrganizer(trip, actor);
-        Vote vote = requireVote(trip, id);
-        access.requireWritableItem(trip, vote.getItemId(), actor);
+        Vote vote = requireLifecycleTarget(trip, id, actor, organizerOnly);
         VoteRequest replay = requests.findStored(requestId, payloadHash, Instant.now());
         if (replay != null) {
             return new Decision(vote, null, actor, requestId, payloadHash, replay);
         }
         access.acquireGuard(trip);
-        access.requireOrganizer(trip, actor);
-        vote = requireVote(trip, id);
-        access.requireWritableItem(trip, vote.getItemId(), actor);
+        vote = requireLifecycleTarget(trip, id, actor, organizerOnly);
         Vote root = views.rootFor(vote);
         // Mapping also validates persisted options, ballots and root metadata.
         views.toResponse(vote, root, actor, Instant.now());
@@ -316,6 +313,20 @@ public class VoteLifecycleService {
         }
         InteractionValidation.requireMatchingVersion(vote.getVersion(), expectedVersion);
         return new Decision(vote, root, actor, requestId, payloadHash, null);
+    }
+
+    private Vote requireLifecycleTarget(ObjectId trip, ObjectId voteId, ObjectId actor, boolean organizerOnly) {
+        TripMember member = access.requireWritableMember(trip, actor);
+        if (organizerOnly && member.getRole() != TripMember.TripRole.ORGANIZER) {
+            throw InteractionException.forbidden();
+        }
+        Vote vote = requireVote(trip, voteId);
+        if (!organizerOnly && member.getRole() != TripMember.TripRole.ORGANIZER
+                && !actor.equals(vote.getCreatedByUserId())) {
+            throw InteractionException.forbidden();
+        }
+        access.requireWritableItem(trip, vote.getItemId(), actor);
+        return vote;
     }
 
     private void closeRound(Vote vote, Vote root, Instant now, ObjectId actorId) {

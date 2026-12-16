@@ -53,6 +53,8 @@ public class ExpenseService {
         ObjectId tripId = access.parseObjectId(tripIdStr, "tripId");
         ObjectId userId = access.parseObjectId(currentUserIdStr, "userId");
         access.requireWriteMember(tripId, userId);
+        access.acquireWriteGuard(tripId);
+        access.requireWriteMember(tripId, userId);
 
         Expense expense = new Expense();
         expense.setTripId(tripId);
@@ -73,6 +75,8 @@ public class ExpenseService {
         ObjectId tripId = access.parseObjectId(tripIdStr, "tripId");
         ObjectId expenseId = access.parseObjectId(expenseIdStr, "expenseId");
         ObjectId userId = access.parseObjectId(currentUserIdStr, "userId");
+        access.requireWriteMember(tripId, userId);
+        access.acquireWriteGuard(tripId);
         TripMember caller = access.requireWriteMember(tripId, userId);
         Expense expense = loadEditable(tripId, expenseId, userId, caller,
                 "Chỉ người tạo, người chi hoặc Trưởng nhóm mới có quyền chỉnh sửa khoản chi này");
@@ -89,6 +93,8 @@ public class ExpenseService {
         ObjectId tripId = access.parseObjectId(tripIdStr, "tripId");
         ObjectId expenseId = access.parseObjectId(expenseIdStr, "expenseId");
         ObjectId userId = access.parseObjectId(currentUserIdStr, "userId");
+        access.requireWriteMember(tripId, userId);
+        access.acquireWriteGuard(tripId);
         TripMember caller = access.requireWriteMember(tripId, userId);
         Expense expense = loadEditable(tripId, expenseId, userId, caller,
                 "Chỉ người tạo, người chi hoặc Trưởng nhóm mới có quyền xóa khoản chi này");
