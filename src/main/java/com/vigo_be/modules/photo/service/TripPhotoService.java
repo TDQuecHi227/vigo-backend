@@ -136,6 +136,10 @@ public class TripPhotoService {
         ObjectId parsedPhotoId = parseId(photoId, "photoId");
         ObjectId actorId = parseId(currentUserId, "userId");
         TripMember member = requireMember(parsedTripId, actorId);
+        if (member.getRole() == TripMember.TripRole.VIEWER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Người xem không được xóa ảnh.");
+        }
+
         TripPhoto photo = photos.findByIdAndTripIdAndItineraryItemId(
                 parsedPhotoId, parsedTripId, parsedItemId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
@@ -306,7 +310,7 @@ public class TripPhotoService {
                             "resource_type", "image",
                             "type", "authenticated"));
             String status = stringValue(result.get("result"));
-            if (status != null && !"ok".equalsIgnoreCase(status)
+            if (!"ok".equalsIgnoreCase(status)
                     && !"not found".equalsIgnoreCase(status)) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                         "Cloudinary chưa xác nhận xóa ảnh.");
