@@ -128,7 +128,7 @@ public class NotificationService {
             case VOTE_UPDATED -> NotificationType.VOTE_RESULT;
             case MEMBERSHIP_UPDATED -> NotificationType.MEMBER_JOINED;
             case ITINERARY_UPDATED -> NotificationType.ITINERARY_CHANGED;
-            case COMMENT_UPDATED, COMMENT_DELETED -> null;
+            case TRIP_UPDATED, COMMENT_UPDATED, COMMENT_DELETED -> null;
             case FINANCE_UPDATED -> NotificationType.FINANCE_UPDATED;
         };
     }
@@ -138,6 +138,7 @@ public class NotificationService {
             case COMMENT_CREATED -> "Có bình luận mới trong chuyến đi.";
             case VOTE_UPDATED -> "Bình chọn địa điểm trong chuyến đi vừa được cập nhật.";
             case MEMBERSHIP_UPDATED -> "Thành viên chuyến đi vừa được cập nhật.";
+            case TRIP_UPDATED -> "Thông tin chuyến đi vừa được cập nhật.";
             case ITINERARY_UPDATED -> "Lịch trình chuyến đi vừa được cập nhật.";
             case COMMENT_UPDATED -> "Bình luận trong chuyến đi vừa được chỉnh sửa.";
             case COMMENT_DELETED -> "Bình luận trong chuyến đi đã bị xóa.";
