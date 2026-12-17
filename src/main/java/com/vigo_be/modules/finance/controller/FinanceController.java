@@ -90,6 +90,13 @@ public class FinanceController {
         return settlementService.rejectSettlement(tripId, settlementId, currentUserId(authentication));
     }
 
+    @PatchMapping("/settlements/{settlementId}/cancel")
+    public ResponseEntity<Void> cancelSettlement(@PathVariable String tripId, @PathVariable String settlementId,
+            Authentication authentication) {
+        settlementService.cancelSettlement(tripId, settlementId, currentUserId(authentication));
+        return ResponseEntity.noContent().build();
+    }
+
     private String currentUserId(Authentication authentication) {
         if (authentication == null || !authentication.isAuthenticated()
                 || authentication instanceof AnonymousAuthenticationToken) {

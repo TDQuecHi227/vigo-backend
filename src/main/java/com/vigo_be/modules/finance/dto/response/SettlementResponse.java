@@ -21,6 +21,7 @@ public class SettlementResponse {
     private String createdBy;
     private long amount;
     private Settlement.SettlementStatus status;
+    private boolean requiresManualResolution;
     private String note;
     private Instant createAt;
     private Instant confirmAt;

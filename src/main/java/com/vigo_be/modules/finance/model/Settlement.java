@@ -41,6 +41,7 @@ public class Settlement {
     public enum SettlementStatus {
         PENDING_CONFIRMATION,
         CONFIRMED,
-        REJECTED
+        REJECTED,
+        CANCELED
     }
 }
