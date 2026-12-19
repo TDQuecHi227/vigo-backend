@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -18,8 +19,8 @@ public class AccountSecurityController {
     private final AccountSecurityService security;
 
     @PostMapping("/verify-email")
-    public ApiResponse<Void> verify(@Valid @RequestBody TokenRequest request) {
-        security.verifyEmail(request.token());
+    public ApiResponse<Void> verify(@Valid @RequestBody VerifyEmailRequest request) {
+        security.verifyEmail(request.email(), request.code());
         return ApiResponse.ok("Đã xác minh email. Bạn có thể đăng nhập", null);
     }
 
@@ -55,7 +56,8 @@ public class AccountSecurityController {
     public record EmailRequest(@NotBlank @Email @Size(max = 320) String email) {
         public EmailRequest { if (email != null) { email = email.trim(); } }
     }
-    public record TokenRequest(@NotBlank @Size(max = 100) String token) { }
+    public record VerifyEmailRequest(@NotBlank @Email @Size(max = 320) String email,
+                                     @NotBlank @Pattern(regexp = "\\d{6}") String code) { }
     public record ResetPasswordRequest(@NotBlank @Size(max = 100) String token,
                                         @NotBlank @Size(min = 8, max = 72) String newPassword) { }
     public record ChangePasswordRequest(@NotBlank @Size(max = 72) String currentPassword,
