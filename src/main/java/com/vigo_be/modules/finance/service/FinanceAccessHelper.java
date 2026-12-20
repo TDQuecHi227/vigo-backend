@@ -90,6 +90,11 @@ public class FinanceAccessHelper {
         return u.getEmail() != null ? u.getEmail() : "Thành viên";
     }
 
+    /** Khóa ghi theo trip trong transaction hiện tại trước khi đọc/ghi dữ liệu tài chính. */
+    public void acquireWriteGuard(ObjectId tripId) {
+        collaborationGuard.acquire(tripId);
+    }
+
     /** Phải gọi trong transaction ghi: tranh quyền ghi theo trip rồi phát SSE sau commit. */
     public void publishFinanceEvent(ObjectId tripId, ObjectId entityId, ObjectId actorUserId, TripEvent.Action action) {
         collaborationGuard.acquire(tripId);

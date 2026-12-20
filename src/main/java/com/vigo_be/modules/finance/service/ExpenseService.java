@@ -15,6 +15,7 @@ import com.vigo_be.modules.finance.dto.request.UpdateExpenseRequest;
 import com.vigo_be.modules.finance.dto.response.ExpenseResponse;
 import com.vigo_be.modules.finance.dto.response.ExpenseShareResponse;
 import com.vigo_be.modules.finance.model.Expense;
+import com.vigo_be.modules.finance.model.FinanceMoney;
 import com.vigo_be.modules.finance.model.embedded.ExpenseShare;
 import com.vigo_be.modules.finance.repository.ExpenseRepository;
 import com.vigo_be.modules.trip.model.TripMember;
@@ -34,6 +35,7 @@ public class ExpenseService {
     private final ExpenseRepository expenseRepository;
     private final FinanceAccessHelper access;
     private final FinanceSplitCalculator calculator;
+    private final FinanceLedgerService ledger;
 
     public List<ExpenseResponse> listExpenses(String tripIdStr, String currentUserIdStr) {
         ObjectId tripId = access.parseObjectId(tripIdStr, "tripId");
@@ -53,15 +55,19 @@ public class ExpenseService {
         ObjectId tripId = access.parseObjectId(tripIdStr, "tripId");
         ObjectId userId = access.parseObjectId(currentUserIdStr, "userId");
         access.requireWriteMember(tripId, userId);
+        access.acquireWriteGuard(tripId);
+        access.requireWriteMember(tripId, userId);
 
         Expense expense = new Expense();
         expense.setTripId(tripId);
         expense.setCreatedBy(userId);
         Instant now = Instant.now();
         expense.setCreatedAt(now);
+        Set<ObjectId> members = access.loadTripMembersMap(tripId).keySet();
         apply(expense, tripId, userId, request.getDescription(), request.getAmount(), request.getPayerId(),
                 request.getSplitMethod(), request.getCategory(), request.getExpenseDate(),
-                request.getItineraryItemId(), request.getParticipantIds(), request.getShares(), now);
+                request.getItineraryItemId(), request.getParticipantIds(), request.getShares(), members, now);
+        ledger.validateExpenseChange(tripId, null, expense, members);
         Expense saved = expenseRepository.save(expense);
         access.publishFinanceEvent(tripId, saved.getId(), userId, TripEvent.Action.EXPENSE_CREATED);
         return toResponse(saved, access.loadUsersMap(collectUserIds(List.of(saved))));
@@ -73,12 +79,16 @@ public class ExpenseService {
         ObjectId tripId = access.parseObjectId(tripIdStr, "tripId");
         ObjectId expenseId = access.parseObjectId(expenseIdStr, "expenseId");
         ObjectId userId = access.parseObjectId(currentUserIdStr, "userId");
+        access.requireWriteMember(tripId, userId);
+        access.acquireWriteGuard(tripId);
         TripMember caller = access.requireWriteMember(tripId, userId);
         Expense expense = loadEditable(tripId, expenseId, userId, caller,
                 "Chỉ người tạo, người chi hoặc Trưởng nhóm mới có quyền chỉnh sửa khoản chi này");
+        Set<ObjectId> members = access.loadTripMembersMap(tripId).keySet();
         apply(expense, tripId, userId, request.getDescription(), request.getAmount(), request.getPayerId(),
                 request.getSplitMethod(), request.getCategory(), request.getExpenseDate(),
-                request.getItineraryItemId(), request.getParticipantIds(), request.getShares(), Instant.now());
+                request.getItineraryItemId(), request.getParticipantIds(), request.getShares(), members, Instant.now());
+        ledger.validateExpenseChange(tripId, expenseId, expense, members);
         Expense saved = expenseRepository.save(expense);
         access.publishFinanceEvent(tripId, saved.getId(), userId, TripEvent.Action.EXPENSE_UPDATED);
         return toResponse(saved, access.loadUsersMap(collectUserIds(List.of(saved))));
@@ -89,9 +99,12 @@ public class ExpenseService {
         ObjectId tripId = access.parseObjectId(tripIdStr, "tripId");
         ObjectId expenseId = access.parseObjectId(expenseIdStr, "expenseId");
         ObjectId userId = access.parseObjectId(currentUserIdStr, "userId");
+        access.requireWriteMember(tripId, userId);
+        access.acquireWriteGuard(tripId);
         TripMember caller = access.requireWriteMember(tripId, userId);
         Expense expense = loadEditable(tripId, expenseId, userId, caller,
                 "Chỉ người tạo, người chi hoặc Trưởng nhóm mới có quyền xóa khoản chi này");
+        ledger.validateExpenseChange(tripId, expenseId, null, access.loadTripMembersMap(tripId).keySet());
         expenseRepository.delete(expense);
         access.publishFinanceEvent(tripId, expenseId, userId, TripEvent.Action.EXPENSE_DELETED);
     }
@@ -111,14 +124,11 @@ public class ExpenseService {
     private void apply(Expense expense, ObjectId tripId, ObjectId userId, String description, Long amount,
             String payerIdStr, Expense.SplitMethod method, Expense.ExpenseCategory category, Instant expenseDate,
             String itineraryItemIdStr, List<String> participantIds, List<ExpenseShareRequest> shareRequests,
-            Instant now) {
-        if (amount == null || amount <= 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Số tiền phải lớn hơn 0");
-        }
-        Map<ObjectId, TripMember> members = access.loadTripMembersMap(tripId);
+            Set<ObjectId> members, Instant now) {
+        FinanceMoney.requireValidAmount(amount);
         ObjectId payerId = (payerIdStr == null || payerIdStr.isBlank()) ? userId
                 : access.parseObjectId(payerIdStr, "payerId");
-        if (!members.containsKey(payerId)) {
+        if (!members.contains(payerId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Người chi không thuộc chuyến đi");
         }
 
@@ -132,10 +142,10 @@ public class ExpenseService {
                 equalIds.add(access.parseObjectId(s.getMemberId(), "memberId"));
             }
         } else {
-            equalIds.addAll(members.keySet());
+            equalIds.addAll(members);
         }
         for (ObjectId id : equalIds) {
-            if (!members.containsKey(id)) {
+            if (!members.contains(id)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "Người tham gia chia tiền không thuộc chuyến đi");
             }
@@ -150,9 +160,25 @@ public class ExpenseService {
         expense.setShares(shares);
         expense.setCategory(category != null ? category : Expense.ExpenseCategory.OTHER);
         expense.setExpenseDate(expenseDate != null ? expenseDate : now);
-        expense.setItineraryItemId(itineraryItemIdStr == null || itineraryItemIdStr.isBlank() ? null
-                : access.parseObjectId(itineraryItemIdStr, "itineraryItemId"));
+        expense.setItineraryItemId(resolveItineraryItemId(tripId, expense.getItineraryItemId(), itineraryItemIdStr));
         expense.setUpdatedAt(now);
+    }
+
+    private ObjectId resolveItineraryItemId(ObjectId tripId, ObjectId previousItemId, String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        ObjectId itemId = access.parseObjectId(value, "itineraryItemId");
+        var days = access.requireTrip(tripId).getItineraryDays();
+        if (days == null || days.stream().filter(day -> day.getItems() != null)
+                .flatMap(day -> day.getItems().stream()).noneMatch(item -> itemId.equals(item.getId()))) {
+            // Một khoản chi cũ có thể trỏ tới hoạt động đã bị xóa trước khi có luồng dọn dữ liệu.
+            if (itemId.equals(previousItemId)) {
+                return null;
+            }
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy hoạt động trong chuyến đi.");
+        }
+        return itemId;
     }
 
     private Set<ObjectId> collectUserIds(List<Expense> expenses) {
@@ -181,7 +207,7 @@ public class ExpenseService {
         r.setPayerName(access.displayName(users, e.getPayerId()));
         r.setCreatedBy(e.getCreatedBy() != null ? e.getCreatedBy().toHexString() : null);
         r.setDescription(e.getDescription());
-        r.setAmount(e.getAmount().longValue());
+        r.setAmount(FinanceMoney.toApiAmount(e.getAmount()));
         r.setSplitMethod(e.getSplitMethod());
         r.setCategory(e.getCategory() != null ? e.getCategory() : Expense.ExpenseCategory.OTHER);
         r.setExpenseDate(e.getExpenseDate() != null ? e.getExpenseDate() : e.getCreatedAt());
@@ -192,7 +218,7 @@ public class ExpenseService {
         if (e.getShares() != null) {
             for (ExpenseShare s : e.getShares()) {
                 shares.add(new ExpenseShareResponse(s.getMemberId().toHexString(),
-                        access.displayName(users, s.getMemberId()), s.getAmount().longValue(), s.getRatio()));
+                        access.displayName(users, s.getMemberId()), FinanceMoney.toApiAmount(s.getAmount()), s.getRatio()));
             }
         }
         r.setShares(shares);

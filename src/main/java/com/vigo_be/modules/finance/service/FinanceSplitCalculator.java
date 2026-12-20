@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.PriorityQueue;
 
 import com.vigo_be.modules.finance.model.Expense;
+import com.vigo_be.modules.finance.model.FinanceMoney;
 import com.vigo_be.modules.finance.model.Settlement;
 import com.vigo_be.modules.finance.model.embedded.ExpenseShare;
 import org.bson.types.ObjectId;
@@ -24,6 +25,8 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 public class FinanceSplitCalculator {
 
+    private static final int OPTIMAL_TRANSFER_MEMBER_LIMIT = 15;
+
     public record MemberBalance(ObjectId userId, long totalPaid, long totalShare, long confirmedSent,
             long confirmedReceived, long netBalance) {
     }
@@ -31,14 +34,47 @@ public class FinanceSplitCalculator {
     public record Transfer(ObjectId from, ObjectId to, long amount) {
     }
 
-    public record BalanceComputation(List<MemberBalance> balances, List<Transfer> transfers) {
+    public record BalanceComputation(List<MemberBalance> balances, List<Transfer> transfers, long totalSpent) {
+    }
+
+    private static final class Account {
+        private BigDecimal paid = BigDecimal.ZERO;
+        private BigDecimal share = BigDecimal.ZERO;
+        private BigDecimal sent = BigDecimal.ZERO;
+        private BigDecimal received = BigDecimal.ZERO;
+
+        private BigDecimal netBalance() {
+            return paid.subtract(share).add(sent).subtract(received);
+        }
+
+        private MemberBalance toMemberBalance(ObjectId userId) {
+            return new MemberBalance(userId, FinanceMoney.toApiAmount(paid), FinanceMoney.toApiAmount(share),
+                    FinanceMoney.toApiAmount(sent), FinanceMoney.toApiAmount(received),
+                    FinanceMoney.toApiAmount(netBalance()));
+        }
+    }
+
+    record Ledger(Map<ObjectId, Account> accounts, BigDecimal totalSpent) {
+        BigDecimal netBalance(ObjectId userId) {
+            Account account = accounts.get(userId);
+            return account == null ? BigDecimal.ZERO : account.netBalance();
+        }
+
+        List<MemberBalance> toMemberBalances() {
+            return accounts.entrySet().stream()
+                    .map(entry -> entry.getValue().toMemberBalance(entry.getKey()))
+                    .toList();
+        }
+
+        void validateApiAmounts() {
+            FinanceMoney.toApiAmount(totalSpent);
+            accounts.forEach((id, account) -> account.toMemberBalance(id));
+        }
     }
 
     public List<ExpenseShare> calculateShares(long totalAmount, Expense.SplitMethod method,
             List<ObjectId> participantIds) {
-        if (totalAmount <= 0) {
-            throw bad("Số tiền phải lớn hơn 0");
-        }
+        FinanceMoney.requireValidAmount(totalAmount);
         if (method != null && method != Expense.SplitMethod.EQUAL) {
             throw bad("Phương thức chia tiền không hợp lệ");
         }
@@ -67,16 +103,37 @@ public class FinanceSplitCalculator {
 
     public BalanceComputation computeBalances(List<ObjectId> orderedMemberIds, List<Expense> expenses,
             List<Settlement> settlements) {
-        Map<ObjectId, long[]> acc = new LinkedHashMap<>(); // paid, share, sent, received
-        for (ObjectId id : orderedMemberIds) {
-            acc.computeIfAbsent(id, k -> new long[4]);
+        Ledger ledger = summarize(orderedMemberIds, expenses, settlements);
+        long totalSpent = FinanceMoney.toApiAmount(ledger.totalSpent());
+        List<MemberBalance> balances = ledger.toMemberBalances();
+        List<MemberBalance> nonZero = balances.stream().filter(balance -> balance.netBalance() != 0).toList();
+        List<Transfer> transfers;
+        if (nonZero.isEmpty()) {
+            transfers = List.of();
+        } else if (nonZero.size() <= OPTIMAL_TRANSFER_MEMBER_LIMIT
+                && nonZero.stream().mapToLong(MemberBalance::netBalance).sum() == 0) {
+            // The member limit and the per-member amount cap keep all subset sums within long range.
+            transfers = optimalTransfers(nonZero);
+        } else {
+            transfers = greedyTransfers(nonZero);
         }
+        return new BalanceComputation(balances, transfers, totalSpent);
+    }
+
+    Ledger summarize(List<ObjectId> orderedMemberIds, List<Expense> expenses, List<Settlement> settlements) {
+        Map<ObjectId, Account> accounts = new LinkedHashMap<>();
+        for (ObjectId id : orderedMemberIds) {
+            accounts.computeIfAbsent(id, key -> new Account());
+        }
+        BigDecimal totalSpent = BigDecimal.ZERO;
         for (Expense e : expenses) {
-            long[] payer = acc.computeIfAbsent(e.getPayerId(), k -> new long[4]);
-            payer[0] += e.getAmount().longValue();
+            Account payer = accounts.computeIfAbsent(e.getPayerId(), key -> new Account());
+            payer.paid = payer.paid.add(e.getAmount());
+            totalSpent = totalSpent.add(e.getAmount());
             if (e.getShares() != null) {
                 for (ExpenseShare s : e.getShares()) {
-                    acc.computeIfAbsent(s.getMemberId(), k -> new long[4])[1] += s.getAmount().longValue();
+                    Account participant = accounts.computeIfAbsent(s.getMemberId(), key -> new Account());
+                    participant.share = participant.share.add(s.getAmount());
                 }
             }
         }
@@ -84,20 +141,92 @@ public class FinanceSplitCalculator {
             if (s.getStatus() != Settlement.SettlementStatus.CONFIRMED) {
                 continue;
             }
-            acc.computeIfAbsent(s.getFromMemberId(), k -> new long[4])[2] += s.getAmount().longValue();
-            acc.computeIfAbsent(s.getToMemberId(), k -> new long[4])[3] += s.getAmount().longValue();
+            Account sender = accounts.computeIfAbsent(s.getFromMemberId(), key -> new Account());
+            sender.sent = sender.sent.add(s.getAmount());
+            Account recipient = accounts.computeIfAbsent(s.getToMemberId(), key -> new Account());
+            recipient.received = recipient.received.add(s.getAmount());
         }
-        List<MemberBalance> balances = new ArrayList<>();
+        return new Ledger(accounts, totalSpent);
+    }
+
+    private List<Transfer> optimalTransfers(List<MemberBalance> nonZero) {
+        List<MemberBalance> sorted = new ArrayList<>(nonZero);
+        sorted.sort(Comparator.comparing(m -> m.userId().toHexString()));
+        int n = sorted.size();
+        int totalMasks = 1 << n;
+        int fullMask = totalMasks - 1;
+        long[] bal = new long[n];
+        for (int i = 0; i < n; i++) {
+            bal[i] = sorted.get(i).netBalance();
+        }
+        long[] subsetSum = new long[totalMasks];
+        for (int mask = 1; mask < totalMasks; mask++) {
+            int lsb = mask & -mask;
+            subsetSum[mask] = subsetSum[mask ^ lsb] + bal[Integer.numberOfTrailingZeros(lsb)];
+        }
+        int[] dp = new int[totalMasks];
+        int[] choice = new int[totalMasks];
+        for (int mask = 1; mask < totalMasks; mask++) {
+            if (subsetSum[mask] != 0) {
+                continue;
+            }
+            dp[mask] = 1;
+            choice[mask] = mask;
+            int maxPossible = Integer.bitCount(mask) / 2;
+            if (maxPossible <= 1) {
+                continue;
+            }
+            int lsb = mask & -mask;
+            int rest = mask ^ lsb;
+            for (int subRest = (rest - 1) & rest; subRest > 0; subRest = (subRest - 1) & rest) {
+                int sub = subRest | lsb;
+                if (subsetSum[sub] == 0) {
+                    int candidate = dp[sub] + dp[mask ^ sub];
+                    if (candidate > dp[mask]) {
+                        dp[mask] = candidate;
+                        choice[mask] = sub;
+                        if (candidate == maxPossible) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        List<Integer> groups = new ArrayList<>();
+        collectZeroSumGroups(fullMask, choice, groups);
+        List<Transfer> transfers = new ArrayList<>();
+        for (int groupMask : groups) {
+            List<MemberBalance> groupMembers = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                if ((groupMask & (1 << i)) != 0) {
+                    groupMembers.add(sorted.get(i));
+                }
+            }
+            transfers.addAll(greedyTransfers(groupMembers));
+        }
+        transfers.sort(Comparator.comparingLong(Transfer::amount).reversed()
+                .thenComparing(t -> t.from().toHexString())
+                .thenComparing(t -> t.to().toHexString()));
+        return transfers;
+    }
+
+    private void collectZeroSumGroups(int mask, int[] choice, List<Integer> groups) {
+        if (choice[mask] == mask) {
+            groups.add(mask);
+            return;
+        }
+        collectZeroSumGroups(choice[mask], choice, groups);
+        collectZeroSumGroups(mask ^ choice[mask], choice, groups);
+    }
+
+    private List<Transfer> greedyTransfers(List<MemberBalance> nonZero) {
         PriorityQueue<Object[]> creditors = new PriorityQueue<>(queueOrder());
         PriorityQueue<Object[]> debtors = new PriorityQueue<>(queueOrder());
-        for (Map.Entry<ObjectId, long[]> en : acc.entrySet()) {
-            long[] a = en.getValue();
-            long net = a[0] - a[1] + a[2] - a[3];
-            balances.add(new MemberBalance(en.getKey(), a[0], a[1], a[2], a[3], net));
-            if (net > 0) {
-                creditors.add(new Object[] { en.getKey(), net });
-            } else if (net < 0) {
-                debtors.add(new Object[] { en.getKey(), -net });
+        for (MemberBalance m : nonZero) {
+            if (m.netBalance() > 0) {
+                creditors.add(new Object[] { m.userId(), m.netBalance() });
+            } else if (m.netBalance() < 0) {
+                debtors.add(new Object[] { m.userId(), -m.netBalance() });
             }
         }
         List<Transfer> transfers = new ArrayList<>();
@@ -115,7 +244,7 @@ public class FinanceSplitCalculator {
                 creditors.add(c);
             }
         }
-        return new BalanceComputation(balances, transfers);
+        return transfers;
     }
 
     private Comparator<Object[]> queueOrder() {

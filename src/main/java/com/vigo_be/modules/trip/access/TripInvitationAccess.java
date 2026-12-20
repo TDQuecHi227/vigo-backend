@@ -16,7 +16,11 @@ public class TripInvitationAccess {
 
     private final TripMemberRepository tripMemberRepository;
 
-    public TripMember requireCanInvite(
+    public void requireCanInvite(ObjectId tripId, ObjectId actorId) {
+        requireCanListInvitations(tripId, actorId);
+    }
+
+    public TripMember requireCanListInvitations(
             ObjectId tripId,
             ObjectId actorId) {
 
@@ -56,7 +60,7 @@ public class TripInvitationAccess {
             ObjectId actorId,
             TripInvitation invitation) {
 
-        TripMember actor = requireCanInvite(tripId, actorId);
+        TripMember actor = requireCanListInvitations(tripId, actorId);
 
         if (!canManage(actor, invitation)) {
             throw new ResponseStatusException(

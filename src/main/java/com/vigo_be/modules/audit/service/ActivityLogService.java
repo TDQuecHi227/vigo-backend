@@ -5,6 +5,7 @@ import com.vigo_be.modules.audit.dto.ActivityLogResponse;
 import com.vigo_be.modules.audit.model.ActivityLog;
 import com.vigo_be.modules.audit.repository.ActivityLogRepository;
 import com.vigo_be.modules.trip.repository.TripMemberRepository;
+import com.vigo_be.modules.trip.service.TripWriteFence;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
 import org.springframework.dao.DuplicateKeyException;
@@ -15,6 +16,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
@@ -24,15 +27,21 @@ import java.time.Instant;
 public class ActivityLogService {
     private final ActivityLogRepository activityLogs;
     private final TripMemberRepository members;
+    private final TripWriteFence tripWriteFence;
 
+    @Transactional(transactionManager = "mongoTransactionManager", propagation = Propagation.REQUIRES_NEW)
     public void recordTripEvent(TripEvent event) {
+        ObjectId tripId = parseId(event.getTripId(), "tripId");
         if (activityLogs.existsByEventId(event.getEventId())) {
+            return;
+        }
+        if (!tripWriteFence.touchExistingTrip(tripId)) {
             return;
         }
         ActivityLog log = new ActivityLog();
         log.setId(new ObjectId());
         log.setEventId(event.getEventId());
-        log.setTripId(parseId(event.getTripId(), "tripId"));
+        log.setTripId(tripId);
         log.setActorId(parseOptionalId(event.getActorUserId()));
         log.setAction(event.getAction().name());
         log.setEntityType(event.getType().name());
@@ -96,6 +105,7 @@ public class ActivityLogService {
             case COMMENT_UPDATED -> "Thành viên đã sửa bình luận.";
             case COMMENT_DELETED -> "Thành viên đã xóa bình luận.";
             case VOTE_UPDATED -> "Thành viên đã cập nhật bình chọn địa điểm.";
+            case TRIP_UPDATED -> "Trưởng nhóm đã cập nhật thông tin chuyến đi.";
             case ITINERARY_UPDATED -> "Thành viên đã cập nhật lịch trình.";
             case MEMBERSHIP_UPDATED -> "Thông tin thành viên chuyến đi đã thay đổi.";
             case FINANCE_UPDATED -> "Thông tin chi tiêu chuyến đi đã thay đổi.";

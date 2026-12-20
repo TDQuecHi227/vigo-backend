@@ -23,6 +23,7 @@ public class TripEvent {
     private final List<String> affectedItemIds;
     private final List<String> removedItemIds;
     private final String nextVoteId;
+    private final List<String> changedFields;
 
     public TripEvent(String eventId, EventType type, String tripId, String entityId,
             String itemId, Action action, long version, Instant occurredAt,
@@ -43,6 +44,14 @@ public class TripEvent {
                      String itemId, Action action, long version, Instant occurredAt,
                      List<String> affectedDayIds, List<String> affectedItemIds, List<String> removedItemIds,
                      String nextVoteId, String actorUserId) {
+        this(eventId, type, tripId, entityId, itemId, action, version, occurredAt,
+                affectedDayIds, affectedItemIds, removedItemIds, nextVoteId, actorUserId, List.of());
+    }
+
+    public TripEvent(String eventId, EventType type, String tripId, String entityId,
+                     String itemId, Action action, long version, Instant occurredAt,
+                     List<String> affectedDayIds, List<String> affectedItemIds, List<String> removedItemIds,
+                     String nextVoteId, String actorUserId, List<String> changedFields) {
         this.nextVoteId = nextVoteId;
         this.actorUserId = actorUserId;
         this.eventId = Objects.requireNonNull(eventId, "eventId is required");
@@ -63,6 +72,7 @@ public class TripEvent {
         this.affectedDayIds = copyIds(affectedDayIds);
         this.affectedItemIds = copyIds(affectedItemIds);
         this.removedItemIds = copyIds(removedItemIds);
+        this.changedFields = copyIds(changedFields);
     }
 
     private List<String> copyIds(List<String> ids) {
@@ -74,6 +84,7 @@ public class TripEvent {
     }
 
     public enum EventType {
+        TRIP_UPDATED,
         ITINERARY_UPDATED,
         VOTE_UPDATED,
         COMMENT_CREATED,
@@ -112,6 +123,7 @@ public class TripEvent {
         EXPENSE_DELETED,
         SETTLEMENT_CREATED,
         SETTLEMENT_CONFIRMED,
-        SETTLEMENT_REJECTED
+        SETTLEMENT_REJECTED,
+        SETTLEMENT_CANCELED
     }
 }

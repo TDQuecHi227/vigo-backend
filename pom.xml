@@ -147,6 +147,12 @@
             <artifactId>spring-boot-starter-mail</artifactId>
         </dependency>
 
+        <!-- In-memory cache for place search results. -->
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+        </dependency>
+
         <!-- Cloudinary Java SDK: authenticated image upload and deletion. -->
         <dependency>
             <groupId>com.cloudinary</groupId>

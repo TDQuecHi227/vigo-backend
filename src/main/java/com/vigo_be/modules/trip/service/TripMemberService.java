@@ -1,5 +1,6 @@
 package com.vigo_be.modules.trip.service;
 
+import com.vigo_be.modules.finance.service.FinanceLedgerService;
 import com.vigo_be.modules.interaction.service.contract.TripCollaborationGuard;
 import com.vigo_be.modules.interaction.service.contract.InteractionMembershipHandler;
 import com.vigo_be.infrastructure.sse.TripEventPublisher;
@@ -38,6 +39,7 @@ public class TripMemberService {
     private final TripCollaborationGuard collaborationGuard;
     private final InteractionMembershipHandler interactionMembership;
     private final TripEventPublisher events;
+    private final FinanceLedgerService financeLedger;
 
     public List<TripMemberResponse> getTripMembers(String tripId, String currentUserId) {
         ObjectId id = TripIds.parse(tripId, "Trip ID");
@@ -99,6 +101,7 @@ public class TripMemberService {
         requireOrganizer(id, actorId);
         TripMember member = findMember(id, targetId);
         requireNotOrganizer(member);
+        financeLedger.requireMemberCanLeave(id, targetId);
         tripMemberRepository.delete(member);
         interactionMembership.memberRemoved(id, member.getId(), member.getUserId());
     }
@@ -112,6 +115,7 @@ public class TripMemberService {
         collaborationGuard.acquire(id);
         TripMember member = requireMember(id, userId);
         requireNotOrganizer(member);
+        financeLedger.requireMemberCanLeave(id, userId);
         tripMemberRepository.delete(member);
         interactionMembership.memberLeft(id, member.getId(), member.getUserId());
     }

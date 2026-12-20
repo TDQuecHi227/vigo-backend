@@ -1,5 +1,6 @@
 package com.vigo_be.modules.trip.service;
 
+import com.vigo_be.modules.finance.model.FinanceMoney;
 import com.vigo_be.modules.interaction.service.contract.TripCollaborationGuard;
 import com.vigo_be.modules.interaction.service.contract.InteractionCleanup;
 import com.vigo_be.infrastructure.sse.TripEventPublisher;
@@ -61,12 +62,14 @@ public class TripService {
     private final TripItineraryWriteRepository itineraryWriteRepository;
     private final TripCollaborationGuard collaborationGuard;
     private final InteractionCleanup interactionCleanup;
+    private final TripDataCleanup tripDataCleanup;
     private final TripEventPublisher events;
     private final ItineraryPreviewTokenService previewTokenService;
 
     @Transactional(transactionManager = "mongoTransactionManager")
     public TripResponse createTrip(String currentUserId, @NotNull @Valid CreateTripRequest request) {
         ObjectId userId = TripIds.parse(currentUserId, "User ID");
+        FinanceMoney.requireValidBudget(request.getEstimatedBudget());
         Instant now = Instant.now();
 
         Trip trip = new Trip();
@@ -143,12 +146,6 @@ public class TripService {
             );
         }
 
-        // Kiểm tra version client trước khi guard tăng counter; sau đó lấy lại snapshot vừa được khóa ghi.
-        collaborationGuard.acquire(id);
-        tripMemberService.requireOrganizer(id, userId);
-        trip = findTrip(id);
-        expectedVersion = trip.getCollaborationVersion();
-
         Instant startDate = request.getStartDate() != null
                 ? request.getStartDate()
                 : trip.getStartDate();
@@ -175,6 +172,31 @@ public class TripService {
                 !Objects.equals(startDate, trip.getStartDate())
                 || !Objects.equals(endDate, trip.getEndDate());
 
+        String name = request.getName() == null ? trip.getName() : request.getName().strip();
+        String destination = request.getDestination() == null ? trip.getDestination() : request.getDestination().strip();
+        Double latitude = request.getLatitude() == null ? trip.getLatitude() : request.getLatitude();
+        Double longitude = request.getLongitude() == null ? trip.getLongitude() : request.getLongitude();
+        FinanceMoney.requireValidBudget(request.getEstimatedBudget());
+        var estimatedBudget = request.getEstimatedBudget() == null ? trip.getEstimatedBudget() : request.getEstimatedBudget();
+
+        List<String> changedFields = new ArrayList<>();
+        addChangedField(changedFields, "name", trip.getName(), name);
+        addChangedField(changedFields, "destination", trip.getDestination(), destination);
+        addChangedField(changedFields, "latitude", trip.getLatitude(), latitude);
+        addChangedField(changedFields, "longitude", trip.getLongitude(), longitude);
+        addChangedField(changedFields, "startDate", trip.getStartDate(), startDate);
+        addChangedField(changedFields, "endDate", trip.getEndDate(), endDate);
+        addChangedField(changedFields, "estimatedBudget", trip.getEstimatedBudget(), estimatedBudget);
+        if (changedFields.isEmpty()) {
+            return tripMapper.toResponse(trip, true);
+        }
+
+        // Giữ nguyên kiểm soát ghi theo phiên bản cho lần cập nhật có thay đổi.
+        collaborationGuard.acquire(id);
+        tripMemberService.requireOrganizer(id, userId);
+        trip = findTrip(id);
+        expectedVersion = trip.getCollaborationVersion();
+
         if (datesChanged) {
             trip.setItineraryDays(
                     itinerarySchedule.rebaseDays(
@@ -185,26 +207,11 @@ public class TripService {
             );
         }
 
-        if (request.getName() != null) {
-            trip.setName(request.getName().strip());
-        }
-
-        if (request.getDestination() != null) {
-            trip.setDestination(request.getDestination().strip());
-        }
-
-        if (request.getLatitude() != null) {
-            trip.setLatitude(request.getLatitude());
-        }
-
-        if (request.getLongitude() != null) {
-            trip.setLongitude(request.getLongitude());
-        }
-
-        if (request.getEstimatedBudget() != null) {
-            trip.setEstimatedBudget(request.getEstimatedBudget());
-        }
-
+        trip.setName(name);
+        trip.setDestination(destination);
+        trip.setLatitude(latitude);
+        trip.setLongitude(longitude);
+        trip.setEstimatedBudget(estimatedBudget);
         trip.setStartDate(startDate);
         trip.setEndDate(endDate);
 
@@ -223,22 +230,24 @@ public class TripService {
             );
         }
 
-        // Đồng bộ object trong bộ nhớ với dữ liệu vừa lưu.
-        trip.setCollaborationVersion(
-                expectedVersion == null ? 1L : expectedVersion + 1
-        );
-        trip.setUpdatedAt(now);
-
-        if (datesChanged) {
-            events.publishAfterCommit(new TripEvent(
-                    UUID.randomUUID().toString(), TripEvent.EventType.ITINERARY_UPDATED,
-                    id.toHexString(), id.toHexString(), null, TripEvent.Action.DATES_CHANGED,
-                    trip.getCollaborationVersion(), now,
-                    trip.getItineraryDays().stream().map(day -> day.getId().toHexString()).toList(),
-                    List.of(), List.of(), null, userId.toHexString()));
-        }
+        List<String> affectedDayIds = datesChanged
+                ? trip.getItineraryDays().stream().map(day -> day.getId().toHexString()).toList()
+                : List.of();
+        events.publishAfterCommit(new TripEvent(
+                UUID.randomUUID().toString(),
+                datesChanged ? TripEvent.EventType.ITINERARY_UPDATED : TripEvent.EventType.TRIP_UPDATED,
+                id.toHexString(), id.toHexString(), null,
+                datesChanged ? TripEvent.Action.DATES_CHANGED : TripEvent.Action.UPDATED,
+                trip.getCollaborationVersion(), now,
+                affectedDayIds, List.of(), List.of(), null, userId.toHexString(), changedFields));
 
         return tripMapper.toResponse(trip, true);
+    }
+
+    private static void addChangedField(List<String> changedFields, String field, Object before, Object after) {
+        if (!Objects.equals(before, after)) {
+            changedFields.add(field);
+        }
     }
 
     @Transactional(transactionManager = "mongoTransactionManager")
@@ -250,6 +259,7 @@ public class TripService {
         collaborationGuard.acquire(id);
         tripMemberService.requireOrganizer(id, userId);
         interactionCleanup.deleteForTrip(id);
+        tripDataCleanup.deleteForTrip(id);
         tripMemberRepository.deleteByTripId(id);
         tripRepository.delete(trip);
     }
@@ -444,6 +454,7 @@ public class TripService {
 
         if (!removedItemObjectIds.isEmpty()) {
             interactionCleanup.deleteForItems(id, removedItemObjectIds);
+            tripDataCleanup.deleteForItems(id, removedItemObjectIds);
         }
 
         List<ItineraryDay> oldDays = trip.getItineraryDays() == null ? List.of() : trip.getItineraryDays();
@@ -476,6 +487,9 @@ public class TripService {
             }
         }
 
+        List<String> changedFields = new ArrayList<>();
+        addChangedField(changedFields, "startDate", trip.getStartDate(), claims.newStartDate());
+        addChangedField(changedFields, "endDate", trip.getEndDate(), claims.newEndDate());
         trip.setStartDate(claims.newStartDate());
         trip.setEndDate(claims.newEndDate());
         trip.setItineraryDays(newDays);
@@ -515,7 +529,8 @@ public class TripService {
                 affectedItemIds,
                 removedItemIds,
                 null,
-                userId.toHexString()
+                userId.toHexString(),
+                changedFields
         ));
 
         return tripMapper.toResponse(trip, true);
