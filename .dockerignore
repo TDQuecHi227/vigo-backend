@@ -1,0 +1,11 @@
+.git
+.github
+.idea
+.agents
+.env
+.env.*
+target/
+docs/
+*.md
+*.cmd
+skills-lock.json
