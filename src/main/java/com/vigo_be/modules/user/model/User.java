@@ -40,6 +40,7 @@ public class User {
     // Tăng khi đổi mật khẩu để vô hiệu hóa cả phiên được tạo đồng thời.
     private long credentialsVersion;
     private EmailToken emailVerification;
+    private int emailVerificationAttempts;
     private EmailToken passwordReset;
     private AuthProvider authProvider;
     private String googleIssuer;
@@ -59,6 +60,7 @@ public class User {
     public record EmailToken(String hash, Instant expiresAt, Instant sentAt) { }
 
     public enum UserStatus {
+        PENDING_VERIFICATION,
         ACTIVE,
         LOCKED
     }
