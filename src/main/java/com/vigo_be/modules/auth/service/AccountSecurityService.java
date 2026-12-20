@@ -24,9 +24,11 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 @Service
 public class AccountSecurityService {
+    private static final Pattern EMAIL_CODE = Pattern.compile("\\d{6}");
     private static final Logger log = LoggerFactory.getLogger(AccountSecurityService.class);
     private final UserRepository users;
     private final AccountSecurityRepository security;
@@ -44,7 +46,7 @@ public class AccountSecurityService {
                                   AuthSessionRepository sessions, PasswordEncoder passwords, AuthMailSender mail,
                                   @Value("${app.auth.email.verify-url}") String verifyUrl,
                                   @Value("${app.auth.email.reset-url}") String resetUrl,
-                                  @Value("${app.auth.email.verification-seconds:86400}") long verifySeconds,
+                                  @Value("${app.auth.email.verification-seconds:600}") long verifySeconds,
                                   @Value("${app.auth.email.reset-seconds:900}") long resetSeconds,
                                   @Value("${app.auth.email.cooldown-seconds:60}") long cooldownSeconds) {
         this.users = users;
@@ -72,7 +74,7 @@ public class AccountSecurityService {
 
     private void request(String email, Purpose purpose) {
         User user = users.findByEmail(email.trim().toLowerCase(Locale.ROOT)).orElse(null);
-        if (!isActiveLocal(user) || (purpose == Purpose.VERIFY_EMAIL && user.getEmailVerifiedAt() != null)) { return; }
+        if (purpose == Purpose.VERIFY_EMAIL ? !isLocalUnverified(user) : !isActiveLocal(user)) { return; }
         try {
             issue(user, purpose);
         } catch (AuthException ex) {
@@ -84,29 +86,65 @@ public class AccountSecurityService {
     private void issue(User user, Purpose purpose) {
         mail.requireConfigured();
         Instant now = Instant.now();
-        byte[] bytes = new byte[32];
-        random.nextBytes(bytes);
-        String token = user.getId().toHexString() + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        String hash = hash(token);
-        long lifetime = purpose == Purpose.VERIFY_EMAIL ? verifySeconds : resetSeconds;
-        if (!security.issue(user, purpose, new User.EmailToken(hash, now.plusSeconds(lifetime), now),
-                now.minusSeconds(cooldownSeconds))) { return; }
         boolean verifying = purpose == Purpose.VERIFY_EMAIL;
-        String url = (verifying ? verifyUrl : resetUrl) + "#token=" + token;
+        String verificationCode = verifying
+                ? String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000))
+                : null;
+        String rawToken = null;
+        String tokenHash;
+        if (verifying) {
+            tokenHash = passwords.encode(verificationCode);
+        } else {
+            byte[] bytes = new byte[32];
+            random.nextBytes(bytes);
+            rawToken = user.getId().toHexString() + "."
+                    + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+            tokenHash = hash(rawToken);
+        }
+
+        long lifetime = verifying ? verifySeconds : resetSeconds;
+        if (!security.issue(user, purpose, new User.EmailToken(tokenHash, now.plusSeconds(lifetime), now),
+                now.minusSeconds(cooldownSeconds))) {
+            return;
+        }
+
+        String subject = verifying ? "X\u00e1c minh email ViGo" : "\u0110\u1eb7t l\u1ea1i m\u1eadt kh\u1ea9u ViGo";
+        String body = verifying
+                ? "M\u00e3 x\u00e1c minh email ViGo c\u1ee7a b\u1ea1n l\u00e0: " + verificationCode
+                        + "\nM\u1edf trang x\u00e1c minh: " + verifyUrl
+                        + "\nM\u00e3 c\u00f3 hi\u1ec7u l\u1ef1c " + lifetime / 60 + " ph\u00fat v\u00e0 ch\u1ec9 d\u00f9ng m\u1ed9t l\u1ea7n."
+                : "\u0110\u1eb7t l\u1ea1i m\u1eadt kh\u1ea9u ViGo t\u1ea1i: " + resetUrl + "#token=" + rawToken
+                        + "\nLink c\u00f3 hi\u1ec7u l\u1ef1c " + lifetime / 60 + " ph\u00fat v\u00e0 ch\u1ec9 d\u00f9ng m\u1ed9t l\u1ea7n.";
         try {
-            mail.send(user.getEmail(), verifying ? "Xác minh email ViGo" : "Đặt lại mật khẩu ViGo",
-                    (verifying ? "Xác minh email của bạn" : "Đặt lại mật khẩu của bạn") + ":\n" + url
-                            + "\n\nLink có hiệu lực " + lifetime / 60 + " phút và chỉ dùng một lần."
-                            + "\nNếu bạn không yêu cầu, hãy bỏ qua email này.");
+            mail.send(user.getEmail(), subject,
+                    body + "\n\nN\u1ebfu b\u1ea1n kh\u00f4ng y\u00eau c\u1ea7u, h\u00e3y b\u1ecf qua email n\u00e0y.");
         } catch (AuthException ex) {
-            security.clearFailedDelivery(user.getId(), purpose, hash);
+            security.clearFailedDelivery(user.getId(), purpose, tokenHash);
             throw ex;
         }
     }
 
-    public void verifyEmail(String token) {
-        ObjectId id = tokenUserId(token);
-        if (security.verifyEmail(id, hash(token), Instant.now()) == null) { throw invalidToken(); }
+    public void verifyEmail(String email, String code) {
+        if (email == null || email.isBlank() || code == null || !EMAIL_CODE.matcher(code).matches()) {
+            throw invalidVerificationCode();
+        }
+        User user = users.findByEmail(email.trim().toLowerCase(Locale.ROOT)).orElse(null);
+        if (!isLocalUnverified(user)) {
+            throw invalidVerificationCode();
+        }
+        User.EmailToken verification = user.getEmailVerification();
+        if (verification == null || verification.expiresAt() == null
+                || !verification.expiresAt().isAfter(Instant.now())
+                || user.getEmailVerificationAttempts() >= AccountSecurityRepository.MAX_VERIFICATION_ATTEMPTS) {
+            throw invalidVerificationCode();
+        }
+        if (!passwords.matches(code, verification.hash())) {
+            security.recordInvalidVerificationAttempt(user.getId(), verification.hash());
+            throw invalidVerificationCode();
+        }
+        if (security.verifyEmail(user.getId(), verification.hash(), Instant.now()) == null) {
+            throw invalidVerificationCode();
+        }
     }
 
     public void resetPassword(String token, String newPassword) {
@@ -153,6 +191,18 @@ public class AccountSecurityService {
     private boolean isActiveLocal(User user) {
         return user != null && user.getAuthProvider() == User.AuthProvider.LOCAL
                 && user.getStatus() == User.UserStatus.ACTIVE && user.getPasswordHash() != null;
+    }
+
+    private boolean isLocalUnverified(User user) {
+        return user != null && user.getAuthProvider() == User.AuthProvider.LOCAL
+                && (user.getStatus() == User.UserStatus.PENDING_VERIFICATION
+                    || user.getStatus() == User.UserStatus.ACTIVE)
+                && user.getEmailVerifiedAt() == null && user.getPasswordHash() != null;
+    }
+
+    private AuthException invalidVerificationCode() {
+        return new AuthException(HttpStatus.BAD_REQUEST, "INVALID_OR_EXPIRED_CODE",
+                "Mã xác minh không hợp lệ, đã hết hạn hoặc đã vượt quá số lần thử");
     }
 
     private ObjectId tokenUserId(String token) {

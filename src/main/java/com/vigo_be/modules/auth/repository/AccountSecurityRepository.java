@@ -16,6 +16,8 @@ import java.time.Instant;
 @Repository
 @RequiredArgsConstructor
 public class AccountSecurityRepository {
+    public static final int MAX_VERIFICATION_ATTEMPTS = 5;
+
     public enum Purpose {
         VERIFY_EMAIL("emailVerification"), RESET_PASSWORD("passwordReset");
         private final String field;
@@ -25,11 +27,22 @@ public class AccountSecurityRepository {
     private final MongoTemplate mongo;
 
     public boolean issue(User user, Purpose purpose, User.EmailToken token, Instant cooldownBefore) {
-        Criteria criteria = local(user.getId()).and("passwordHash").is(user.getPasswordHash())
+        Criteria criteria = Criteria.where("_id").is(user.getId())
+                .and("authProvider").is(User.AuthProvider.LOCAL)
+                .and("passwordHash").is(user.getPasswordHash())
                 .orOperator(Criteria.where(purpose.field + ".sentAt").is(null),
                         Criteria.where(purpose.field + ".sentAt").lte(cooldownBefore));
-        if (purpose == Purpose.VERIFY_EMAIL) { criteria.and("emailVerifiedAt").is(null); }
-        return mongo.updateFirst(Query.query(criteria), new Update().set(purpose.field, token), User.class)
+        if (purpose == Purpose.VERIFY_EMAIL) {
+            criteria.and("status").in(User.UserStatus.PENDING_VERIFICATION, User.UserStatus.ACTIVE)
+                    .and("emailVerifiedAt").is(null);
+        } else {
+            criteria.and("status").is(User.UserStatus.ACTIVE);
+        }
+        Update update = new Update().set(purpose.field, token);
+        if (purpose == Purpose.VERIFY_EMAIL) {
+            update.set("emailVerificationAttempts", 0);
+        }
+        return mongo.updateFirst(Query.query(criteria), update, User.class)
                 .getModifiedCount() > 0;
     }
 
@@ -39,9 +52,27 @@ public class AccountSecurityRepository {
     }
 
     public User verifyEmail(ObjectId id, String hash, Instant now) {
-        Criteria criteria = validToken(id, Purpose.VERIFY_EMAIL, hash, now).and("emailVerifiedAt").is(null);
-        return modify(criteria, new Update().set("emailVerifiedAt", now).set("updatedAt", now)
-                .unset("emailVerification"));
+        Criteria criteria = Criteria.where("_id").is(id)
+                .and("authProvider").is(User.AuthProvider.LOCAL)
+                .and("status").in(User.UserStatus.PENDING_VERIFICATION, User.UserStatus.ACTIVE)
+                .and("emailVerifiedAt").is(null)
+                .and("emailVerification.hash").is(hash)
+                .and("emailVerification.expiresAt").gt(now)
+                .and("emailVerificationAttempts").lt(MAX_VERIFICATION_ATTEMPTS);
+        return modify(criteria, new Update().set("emailVerifiedAt", now)
+                .set("status", User.UserStatus.ACTIVE).set("updatedAt", now)
+                .set("emailVerificationAttempts", 0).unset("emailVerification"));
+    }
+
+    public boolean recordInvalidVerificationAttempt(ObjectId id, String hash) {
+        Criteria criteria = Criteria.where("_id").is(id)
+                .and("authProvider").is(User.AuthProvider.LOCAL)
+                .and("status").in(User.UserStatus.PENDING_VERIFICATION, User.UserStatus.ACTIVE)
+                .and("emailVerifiedAt").is(null)
+                .and("emailVerification.hash").is(hash)
+                .and("emailVerificationAttempts").lt(MAX_VERIFICATION_ATTEMPTS);
+        return mongo.updateFirst(Query.query(criteria), new Update().inc("emailVerificationAttempts", 1), User.class)
+                .getModifiedCount() > 0;
     }
 
     public User resetPassword(User user, String hash, String newPasswordHash, Instant now) {
