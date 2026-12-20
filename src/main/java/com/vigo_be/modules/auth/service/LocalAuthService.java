@@ -41,7 +41,7 @@ public class LocalAuthService {
                 .email(normalizedEmail)
                 .passwordHash(passwords.encode(password))
                 .authProvider(User.AuthProvider.LOCAL)
-                .status(User.UserStatus.ACTIVE)
+                .status(User.UserStatus.PENDING_VERIFICATION)
                 .systemRole(User.SystemRole.USER)
                 .build();
         User saved;
@@ -66,6 +66,10 @@ public class LocalAuthService {
             throw new AuthException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng");
         }
         // Dùng lại việc chặn tài khoản LOCKED và cấp token theo thiết bị của Google login.
+        if (user.getEmailVerifiedAt() == null || user.getStatus() == User.UserStatus.PENDING_VERIFICATION) {
+            throw new AuthException(HttpStatus.FORBIDDEN, "EMAIL_NOT_VERIFIED",
+                    "Vui lòng xác minh email trước khi đăng nhập");
+        }
         return auth.login(user, deviceName);
     }
 

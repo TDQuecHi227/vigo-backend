@@ -15,9 +15,11 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Instant;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -59,7 +61,8 @@ class LocalAuthServiceTest {
         assertEquals("new@example.test", registered.getEmail());
         assertEquals("encoded-password", registered.getPasswordHash());
         assertEquals(User.AuthProvider.LOCAL, registered.getAuthProvider());
-        assertEquals(User.UserStatus.ACTIVE, registered.getStatus());
+        assertEquals(User.UserStatus.PENDING_VERIFICATION, registered.getStatus());
+        assertNull(registered.getEmailVerifiedAt());
         assertEquals(User.SystemRole.USER, registered.getSystemRole());
         verify(accountSecurity).requireMailConfigured();
         verify(accountSecurity).sendRegistrationVerification(registered);
@@ -105,6 +108,20 @@ class LocalAuthServiceTest {
     }
 
     @Test
+    void loginRejectsAccountBeforeEmailVerificationWithoutCreatingSession() {
+        User user = pendingLocalUser();
+        when(users.findByEmail("person@example.test")).thenReturn(Optional.of(user));
+        when(passwords.matches(PASSWORD, user.getPasswordHash())).thenReturn(true);
+
+        AuthException exception = assertThrows(AuthException.class,
+                () -> localAuth.login("person@example.test", PASSWORD, "Laptop"));
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatus());
+        assertEquals("EMAIL_NOT_VERIFIED", exception.getCode());
+        verify(auth, never()).login(any(User.class), anyString());
+    }
+
+    @Test
     void loginRejectsIncorrectPasswordWithoutCreatingSession() {
         User user = activeLocalUser();
         when(users.findByEmail("person@example.test")).thenReturn(Optional.of(user));
@@ -143,7 +160,15 @@ class LocalAuthServiceTest {
         user.setPasswordHash("stored-hash");
         user.setAuthProvider(User.AuthProvider.LOCAL);
         user.setStatus(User.UserStatus.ACTIVE);
+        user.setEmailVerifiedAt(Instant.now());
         user.setSystemRole(User.SystemRole.USER);
+        return user;
+    }
+
+    private User pendingLocalUser() {
+        User user = activeLocalUser();
+        user.setStatus(User.UserStatus.PENDING_VERIFICATION);
+        user.setEmailVerifiedAt(null);
         return user;
     }
 }
