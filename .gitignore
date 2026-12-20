@@ -38,8 +38,10 @@ build/
 !.env.example
 
 # Ignore docs folder
-/docs/
-!/docs/SPRINT_2_COLLABORATIVE_ITINERARY_FLOW.md
+/docs/*
+/docs/SPRINT_2_COLLABORATIVE_ITINERARY_FLOW.md
+/docs/UNIT_TEST_COVERAGE_2026-12-18.md
+/docs/API_TEST_GUIDE_AUTH.md
 
 # Ignore tasks folder
 /tasks/
@@ -47,11 +49,11 @@ build/
 AUTH-ACCOUNT.md
 account-security.postman_collection.json
 
-/src/test/
-
 .agents/
 skills-lock.json
 AGENTS.md
 GLOSSARY.md
 .scratch/
-.maven-repository
+
+.maven-repository/
+TEST_EXECUTION_2026-12-12.md
