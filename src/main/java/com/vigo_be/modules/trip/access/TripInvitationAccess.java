@@ -17,11 +17,7 @@ public class TripInvitationAccess {
     private final TripMemberRepository tripMemberRepository;
 
     public void requireCanInvite(ObjectId tripId, ObjectId actorId) {
-        if (requireCanListInvitations(tripId, actorId).getRole() != TripRole.ORGANIZER) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "Chỉ trưởng nhóm được tạo lời mời");
-        }
+        requireCanListInvitations(tripId, actorId);
     }
 
     public TripMember requireCanListInvitations(
