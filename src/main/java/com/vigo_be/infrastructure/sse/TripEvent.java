@@ -123,6 +123,7 @@ public class TripEvent {
         EXPENSE_DELETED,
         SETTLEMENT_CREATED,
         SETTLEMENT_CONFIRMED,
-        SETTLEMENT_REJECTED
+        SETTLEMENT_REJECTED,
+        SETTLEMENT_CANCELED
     }
 }
