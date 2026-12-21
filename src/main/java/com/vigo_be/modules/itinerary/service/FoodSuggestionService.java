@@ -96,7 +96,8 @@ public class FoodSuggestionService {
 
         String warning = null;
         int localCount = allCandidates.size();
-        int missing = Math.min(clampedLimit, MIN_CURATED_CANDIDATES) - (int) exactCuratedCount;
+        int desiredCurated = clampedLimit < MIN_CURATED_CANDIDATES ? clampedLimit : MIN_CURATED_CANDIDATES;
+        int missing = desiredCurated - (int) exactCuratedCount;
         if (missing > 0
                 && anchor.latitude() != null
                 && anchor.longitude() != null) {
