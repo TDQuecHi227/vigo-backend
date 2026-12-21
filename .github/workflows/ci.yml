@@ -23,7 +23,7 @@ jobs:
       - name: Checkout source code
         uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
       - name: Set up Java
         uses: actions/setup-java@v6
@@ -46,13 +46,11 @@ jobs:
       - name: Code duplication check (jscpd)
         run: npx --yes jscpd src/main/java --ignore "**/dto/**" --min-lines 10 --min-tokens 100 --ignore-pattern "^\s*(import|package)\s+.*" --reporters console --silent --threshold 3
 
-      - name: Secret scan (gitleaks on HEAD)
+      - name: Secret scan (gitleaks)
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_SUMMARY: "true"
-        with:
-          args: detect --source . --log-opts="-1" --no-banner -v
 
       - name: Build Docker image
         run: docker build -t vigo-backend:ci .
