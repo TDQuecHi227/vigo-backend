@@ -22,6 +22,7 @@ import java.util.Set;
 public class OAuthCookieRepository implements AuthorizationRequestRepository<OAuth2AuthorizationRequest> {
     private static final String COOKIE_NAME = "vigo_oauth";
     private static final int MAX_AGE_SECONDS = 300;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private final SecretKeySpec key;
     private final boolean secure;
     private final ObjectMapper mapper;
@@ -84,7 +85,7 @@ public class OAuthCookieRepository implements AuthorizationRequestRepository<OAu
                     value.getRedirectUri(), value.getScopes(), value.getState(), value.getAdditionalParameters(),
                     value.getAttributes(), clock.instant().getEpochSecond());
             byte[] iv = new byte[12];
-            new SecureRandom().nextBytes(iv);
+            SECURE_RANDOM.nextBytes(iv);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
             byte[] encrypted = cipher.doFinal(mapper.writeValueAsBytes(stored));

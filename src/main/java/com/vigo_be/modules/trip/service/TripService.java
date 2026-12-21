@@ -1,5 +1,6 @@
 package com.vigo_be.modules.trip.service;
 
+import com.vigo_be.modules.finance.model.FinanceMoney;
 import com.vigo_be.modules.interaction.service.contract.TripCollaborationGuard;
 import com.vigo_be.modules.interaction.service.contract.InteractionCleanup;
 import com.vigo_be.infrastructure.sse.TripEventPublisher;
@@ -68,6 +69,7 @@ public class TripService {
     @Transactional(transactionManager = "mongoTransactionManager")
     public TripResponse createTrip(String currentUserId, @NotNull @Valid CreateTripRequest request) {
         ObjectId userId = TripIds.parse(currentUserId, "User ID");
+        FinanceMoney.requireValidBudget(request.getEstimatedBudget());
         Instant now = Instant.now();
 
         Trip trip = new Trip();
@@ -174,6 +176,7 @@ public class TripService {
         String destination = request.getDestination() == null ? trip.getDestination() : request.getDestination().strip();
         Double latitude = request.getLatitude() == null ? trip.getLatitude() : request.getLatitude();
         Double longitude = request.getLongitude() == null ? trip.getLongitude() : request.getLongitude();
+        FinanceMoney.requireValidBudget(request.getEstimatedBudget());
         var estimatedBudget = request.getEstimatedBudget() == null ? trip.getEstimatedBudget() : request.getEstimatedBudget();
 
         List<String> changedFields = new ArrayList<>();

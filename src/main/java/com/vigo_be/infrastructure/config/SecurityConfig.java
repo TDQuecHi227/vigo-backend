@@ -63,6 +63,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(rules -> rules
                         .requestMatchers(SseDispatchAuthorization::isAuthorizedAsyncDispatch).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/health").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login", "/auth/refresh",
                                 "/auth/google/exchange",
                                 "/auth/verify-email", "/auth/resend-verification", "/auth/forgot-password", "/auth/reset-password", "/trip-invitations/preview").permitAll()

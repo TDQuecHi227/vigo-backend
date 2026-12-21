@@ -319,22 +319,4 @@ public class TripPhotoService {
             // Cloudinary later.
         }
     }
-
-    private void destroyAsset(String publicId) {
-        try {
-            Map<?, ?> result = cloudinary.uploader().destroy(
-                    publicId, ObjectUtils.asMap(
-                            "resource_type", "image",
-                            "type", "authenticated"));
-            String status = stringValue(result.get("result"));
-            if (!"ok".equalsIgnoreCase(status)
-                    && !"not found".equalsIgnoreCase(status)) {
-                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                        "Cloudinary chưa xác nhận xóa ảnh.");
-            }
-        } catch (Exception ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "Không thể xóa ảnh khỏi Cloudinary. Vui lòng thử lại.");
-        }
-    }
 }

@@ -16,4 +16,5 @@ public class SuggestedTransferResponse {
     private String toUserId;
     private String toUserName;
     private long amount;
+    private boolean requiresManualResolution;
 }
