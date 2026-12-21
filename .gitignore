@@ -42,6 +42,7 @@ build/
 /docs/SPRINT_2_COLLABORATIVE_ITINERARY_FLOW.md
 /docs/UNIT_TEST_COVERAGE_2026-12-18.md
 /docs/API_TEST_GUIDE_AUTH.md
+!/docs/ViGo_Bao_Cao_Pass_Sumary.xlsx
 
 # Ignore tasks folder
 /tasks/

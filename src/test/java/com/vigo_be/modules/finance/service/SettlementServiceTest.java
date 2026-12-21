@@ -1,6 +1,9 @@
 package com.vigo_be.modules.finance.service;
 
+import java.math.BigDecimal;
+
 import com.vigo_be.modules.finance.dto.request.CreateSettlementRequest;
+import com.vigo_be.modules.finance.exception.FinanceRuleException;
 import com.vigo_be.modules.finance.repository.ExpenseRepository;
 import com.vigo_be.modules.finance.repository.SettlementRepository;
 import com.vigo_be.modules.trip.model.TripMember;
@@ -39,7 +42,7 @@ class SettlementServiceTest {
         member.setRole(TripMember.TripRole.MEMBER);
         CreateSettlementRequest request = new CreateSettlementRequest();
         request.setToMemberId(USER);
-        request.setAmount(100L);
+        request.setAmount(BigDecimal.valueOf(100));
         when(access.parseObjectId(TRIP, "tripId")).thenReturn(TRIP_ID);
         when(access.parseObjectId(USER, "userId")).thenReturn(USER_ID);
         when(access.requireWriteMember(TRIP_ID, USER_ID)).thenReturn(member);
@@ -60,16 +63,36 @@ class SettlementServiceTest {
         String recipient = "64b000000000000000000043";
         CreateSettlementRequest request = new CreateSettlementRequest();
         request.setToMemberId(recipient);
-        request.setAmount(0L);
+        request.setAmount(BigDecimal.ZERO);
         when(access.parseObjectId(TRIP, "tripId")).thenReturn(TRIP_ID);
         when(access.parseObjectId(USER, "userId")).thenReturn(USER_ID);
         when(access.requireWriteMember(TRIP_ID, USER_ID)).thenReturn(member);
         when(access.parseObjectId(recipient, "toMemberId")).thenReturn(new ObjectId(recipient));
 
-        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+        FinanceRuleException exception = assertThrows(FinanceRuleException.class,
                 () -> service.createSettlement(TRIP, USER, request));
 
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        verify(settlements, never()).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void refusesFractionalSettlementAmountBeforeSaving() {
+        TripMember member = new TripMember();
+        member.setRole(TripMember.TripRole.MEMBER);
+        String recipient = "64b000000000000000000043";
+        CreateSettlementRequest request = new CreateSettlementRequest();
+        request.setToMemberId(recipient);
+        request.setAmount(new BigDecimal("100.5"));
+        when(access.parseObjectId(TRIP, "tripId")).thenReturn(TRIP_ID);
+        when(access.parseObjectId(USER, "userId")).thenReturn(USER_ID);
+        when(access.requireWriteMember(TRIP_ID, USER_ID)).thenReturn(member);
+        when(access.parseObjectId(recipient, "toMemberId")).thenReturn(new ObjectId(recipient));
+
+        FinanceRuleException exception = assertThrows(FinanceRuleException.class,
+                () -> service.createSettlement(TRIP, USER, request));
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
         verify(settlements, never()).save(org.mockito.ArgumentMatchers.any());
     }
 }

@@ -63,8 +63,10 @@ public class ExpenseService {
         expense.setCreatedBy(userId);
         Instant now = Instant.now();
         expense.setCreatedAt(now);
+        long amount = FinanceMoney.requireValidAmount(request.getAmount());
+        FinanceMoney.requireValidExpenseAmount(amount);
         Set<ObjectId> members = access.loadTripMembersMap(tripId).keySet();
-        apply(expense, tripId, userId, request.getDescription(), request.getAmount(), request.getPayerId(),
+        apply(expense, tripId, userId, request.getDescription(), amount, request.getPayerId(),
                 request.getSplitMethod(), request.getCategory(), request.getExpenseDate(),
                 request.getItineraryItemId(), request.getParticipantIds(), request.getShares(), members, now);
         ledger.validateExpenseChange(tripId, null, expense, members);
@@ -84,8 +86,10 @@ public class ExpenseService {
         TripMember caller = access.requireWriteMember(tripId, userId);
         Expense expense = loadEditable(tripId, expenseId, userId, caller,
                 "Chỉ người tạo, người chi hoặc Trưởng nhóm mới có quyền chỉnh sửa khoản chi này");
+        long amount = FinanceMoney.requireValidAmount(request.getAmount());
+        FinanceMoney.requireValidExpenseAmount(amount);
         Set<ObjectId> members = access.loadTripMembersMap(tripId).keySet();
-        apply(expense, tripId, userId, request.getDescription(), request.getAmount(), request.getPayerId(),
+        apply(expense, tripId, userId, request.getDescription(), amount, request.getPayerId(),
                 request.getSplitMethod(), request.getCategory(), request.getExpenseDate(),
                 request.getItineraryItemId(), request.getParticipantIds(), request.getShares(), members, Instant.now());
         ledger.validateExpenseChange(tripId, expenseId, expense, members);
@@ -125,7 +129,7 @@ public class ExpenseService {
             String payerIdStr, Expense.SplitMethod method, Expense.ExpenseCategory category, Instant expenseDate,
             String itineraryItemIdStr, List<String> participantIds, List<ExpenseShareRequest> shareRequests,
             Set<ObjectId> members, Instant now) {
-        FinanceMoney.requireValidAmount(amount);
+        FinanceMoney.requireValidExpenseAmount(amount);
         ObjectId payerId = (payerIdStr == null || payerIdStr.isBlank()) ? userId
                 : access.parseObjectId(payerIdStr, "payerId");
         if (!members.contains(payerId)) {

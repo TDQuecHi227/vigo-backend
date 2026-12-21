@@ -1,6 +1,10 @@
 package com.vigo_be.modules.finance.service;
 
+import java.math.BigDecimal;
+
 import com.vigo_be.modules.finance.dto.request.CreateExpenseRequest;
+import com.vigo_be.modules.finance.exception.FinanceRuleException;
+import com.vigo_be.modules.finance.model.FinanceMoney;
 import com.vigo_be.modules.finance.repository.ExpenseRepository;
 import com.vigo_be.modules.trip.model.TripMember;
 import org.bson.types.ObjectId;
@@ -37,15 +41,54 @@ class ExpenseServiceTest {
         member.setRole(TripMember.TripRole.MEMBER);
         CreateExpenseRequest request = new CreateExpenseRequest();
         request.setDescription("Lunch");
-        request.setAmount(0L);
+        request.setAmount(BigDecimal.ZERO);
         when(access.parseObjectId(TRIP, "tripId")).thenReturn(TRIP_ID);
         when(access.parseObjectId(USER, "userId")).thenReturn(USER_ID);
         when(access.requireWriteMember(TRIP_ID, USER_ID)).thenReturn(member);
 
-        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+        FinanceRuleException exception = assertThrows(FinanceRuleException.class,
                 () -> service.createExpense(TRIP, USER, request));
 
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        verify(access, never()).loadTripMembersMap(TRIP_ID);
+        verify(expenses, never()).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void refusesFractionalExpenseAmountBeforeLoadingMembersOrSavingExpense() {
+        TripMember member = new TripMember();
+        member.setRole(TripMember.TripRole.MEMBER);
+        CreateExpenseRequest request = new CreateExpenseRequest();
+        request.setDescription("Lunch");
+        request.setAmount(new BigDecimal("1000.5"));
+        when(access.parseObjectId(TRIP, "tripId")).thenReturn(TRIP_ID);
+        when(access.parseObjectId(USER, "userId")).thenReturn(USER_ID);
+        when(access.requireWriteMember(TRIP_ID, USER_ID)).thenReturn(member);
+
+        FinanceRuleException exception = assertThrows(FinanceRuleException.class,
+                () -> service.createExpense(TRIP, USER, request));
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        verify(access, never()).loadTripMembersMap(TRIP_ID);
+        verify(expenses, never()).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void refusesExpenseOverTheBusinessLimit() {
+        TripMember member = new TripMember();
+        member.setRole(TripMember.TripRole.MEMBER);
+        CreateExpenseRequest request = new CreateExpenseRequest();
+        request.setDescription("Large expense");
+        request.setAmount(BigDecimal.valueOf(FinanceMoney.MAX_EXPENSE_AMOUNT + 1));
+        when(access.parseObjectId(TRIP, "tripId")).thenReturn(TRIP_ID);
+        when(access.parseObjectId(USER, "userId")).thenReturn(USER_ID);
+        when(access.requireWriteMember(TRIP_ID, USER_ID)).thenReturn(member);
+
+        FinanceRuleException exception = assertThrows(FinanceRuleException.class,
+                () -> service.createExpense(TRIP, USER, request));
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("INVALID_EXPENSE_AMOUNT", exception.getCode());
         verify(access, never()).loadTripMembersMap(TRIP_ID);
         verify(expenses, never()).save(org.mockito.ArgumentMatchers.any());
     }

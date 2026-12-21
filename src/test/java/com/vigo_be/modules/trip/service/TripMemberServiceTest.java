@@ -1,6 +1,7 @@
 package com.vigo_be.modules.trip.service;
 
 import com.vigo_be.infrastructure.sse.TripEventPublisher;
+import com.vigo_be.modules.finance.service.FinanceLedgerService;
 import com.vigo_be.modules.interaction.service.contract.InteractionMembershipHandler;
 import com.vigo_be.modules.interaction.service.contract.TripCollaborationGuard;
 import com.vigo_be.modules.trip.model.TripMember;
@@ -42,6 +43,8 @@ class TripMemberServiceTest {
     private TripMapper tripMapper;
     @Mock
     private TripCollaborationGuard collaborationGuard;
+    @Mock
+    private FinanceLedgerService financeLedger;
     @Mock
     private InteractionMembershipHandler interactionMembership;
     @Mock
@@ -91,6 +94,7 @@ class TripMemberServiceTest {
 
         verify(tripMemberRepository).delete(member);
         verify(interactionMembership).memberLeft(TRIP_ID, member.getId(), MEMBER_ID);
+        verify(financeLedger).requireMemberCanLeave(TRIP_ID, MEMBER_ID);
     }
 
     private TripMember membership(ObjectId userId, TripRole role) {

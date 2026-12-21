@@ -1,6 +1,8 @@
 package com.vigo_be.modules.finance.service;
 
 import com.vigo_be.modules.finance.model.Expense;
+import com.vigo_be.modules.finance.exception.FinanceRuleException;
+import com.vigo_be.modules.finance.model.FinanceMoney;
 import com.vigo_be.modules.finance.model.Settlement;
 import com.vigo_be.modules.finance.model.embedded.ExpenseShare;
 import org.bson.types.ObjectId;
@@ -53,13 +55,33 @@ class FinanceSplitCalculatorTest {
     void calculateSharesRejectsZeroOrNegativeAmount() {
         ObjectId member = new ObjectId("64b000000000000000000001");
 
-        ResponseStatusException zero = assertThrows(ResponseStatusException.class,
+        FinanceRuleException zero = assertThrows(FinanceRuleException.class,
                 () -> calculator.calculateShares(0L, Expense.SplitMethod.EQUAL, List.of(member)));
-        ResponseStatusException negative = assertThrows(ResponseStatusException.class,
+        FinanceRuleException negative = assertThrows(FinanceRuleException.class,
                 () -> calculator.calculateShares(-1L, Expense.SplitMethod.EQUAL, List.of(member)));
 
-        assertEquals(HttpStatus.BAD_REQUEST, zero.getStatusCode());
-        assertEquals(HttpStatus.BAD_REQUEST, negative.getStatusCode());
+        assertEquals(HttpStatus.BAD_REQUEST, zero.getStatus());
+        assertEquals(HttpStatus.BAD_REQUEST, negative.getStatus());
+    }
+
+    @Test
+    void acceptsExpenseAmountAtTheBusinessLimitAndRejectsOneDollarAboveIt() {
+        List<ObjectId> members = List.of(
+                new ObjectId("64b000000000000000000001"),
+                new ObjectId("64b000000000000000000002"),
+                new ObjectId("64b000000000000000000003"));
+        long maximum = FinanceMoney.MAX_EXPENSE_AMOUNT;
+
+        List<ExpenseShare> belowLimit = calculator.calculateShares(
+                maximum - 1, Expense.SplitMethod.EQUAL, members);
+        List<ExpenseShare> atLimit = calculator.calculateShares(
+                maximum, Expense.SplitMethod.EQUAL, members);
+
+        assertEquals(maximum - 1, belowLimit.stream().mapToLong(share -> share.getAmount().longValueExact()).sum());
+        assertEquals(maximum, atLimit.stream().mapToLong(share -> share.getAmount().longValueExact()).sum());
+        FinanceRuleException exception = assertThrows(FinanceRuleException.class,
+                () -> calculator.calculateShares(maximum + 1, Expense.SplitMethod.EQUAL, members));
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
     }
 
     @Test
