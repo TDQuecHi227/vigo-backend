@@ -143,7 +143,7 @@ public class SettlementService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Người chuyển và người nhận không được trùng nhau");
         }
-        FinanceMoney.requireValidAmount(request.getAmount());
+        long amountInVnd = FinanceMoney.requireValidAmount(request.getAmount());
         access.acquireWriteGuard(tripId);
         caller = access.requireWriteMember(tripId, userId);
         if (caller.getRole() != TripRole.ORGANIZER && !fromId.equals(userId)) {
@@ -154,7 +154,7 @@ public class SettlementService {
         if (!members.containsKey(fromId) || !members.containsKey(toId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Người chuyển hoặc người nhận không thuộc chuyến đi");
         }
-        BigDecimal amount = BigDecimal.valueOf(request.getAmount());
+        BigDecimal amount = BigDecimal.valueOf(amountInVnd);
         if (settlementRepository.existsByTripIdAndFromMemberIdAndToMemberIdAndAmountAndStatus(tripId, fromId, toId,
                 amount, SettlementStatus.PENDING_CONFIRMATION)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,

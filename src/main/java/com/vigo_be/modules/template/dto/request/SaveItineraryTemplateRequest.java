@@ -5,6 +5,7 @@ import java.util.List;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -18,7 +19,7 @@ public record SaveItineraryTemplateRequest(
         @Size(max = 2000) String description,
         @NotBlank @Size(max = 160) String destination,
         @Min(1) @Max(60) int durationDays,
-        @NotNull @DecimalMin("0.0") BigDecimal estimatedBudget,
+        @NotNull @DecimalMin("0.0") @Digits(integer = 19, fraction = 0) BigDecimal estimatedBudget,
         @Size(max = 20) List<@NotBlank @Size(max = 40) String> tags,
         @NotEmpty List<@NotNull @Valid TemplateDayRequest> days
 ) {

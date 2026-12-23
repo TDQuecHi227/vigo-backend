@@ -74,7 +74,7 @@ public class FinanceSplitCalculator {
 
     public List<ExpenseShare> calculateShares(long totalAmount, Expense.SplitMethod method,
             List<ObjectId> participantIds) {
-        FinanceMoney.requireValidAmount(totalAmount);
+        FinanceMoney.requireValidExpenseAmount(totalAmount);
         if (method != null && method != Expense.SplitMethod.EQUAL) {
             throw bad("Phương thức chia tiền không hợp lệ");
         }

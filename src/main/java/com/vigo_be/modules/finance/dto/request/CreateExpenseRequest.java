@@ -1,11 +1,14 @@
 package com.vigo_be.modules.finance.dto.request;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
 import com.vigo_be.modules.finance.model.Expense;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -23,8 +26,10 @@ public class CreateExpenseRequest {
     private String description;
 
     @NotNull
-    @Min(1)
-    private Long amount;
+    @DecimalMin("1")
+    @DecimalMax("1000000000000")
+    @Digits(integer = 13, fraction = 0)
+    private BigDecimal amount;
 
     private String payerId;
 
