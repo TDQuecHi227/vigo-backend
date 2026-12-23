@@ -372,6 +372,11 @@ public class ItineraryTemplateService {
     }
 
     private void validateTemplate(SaveItineraryTemplateRequest request) {
+        BigDecimal budget = request.estimatedBudget();
+        if (budget == null || budget.signum() < 0 || budget.stripTrailingZeros().scale() > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Ngân sách mẫu phải là số nguyên VND không âm");
+        }
         if (request.days().size() != request.durationDays()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Số phần tử days phải bằng durationDays");
