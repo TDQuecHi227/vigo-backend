@@ -15,6 +15,7 @@ import java.util.Map;
 
 @Component
 public class GooglePopupResponse {
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private final ObjectMapper mapper;
     private final String frontendOrigin;
 
@@ -45,7 +46,7 @@ public class GooglePopupResponse {
 
     public void write(HttpServletResponse response, int status, ApiResponse<?> result) throws IOException {
         byte[] bytes = new byte[18];
-        new SecureRandom().nextBytes(bytes);
+        SECURE_RANDOM.nextBytes(bytes);
         String nonce = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         String message = scriptSafe(mapper.writeValueAsString(Map.of("type", "vigo:auth:google", "response", result)));
         String target = scriptSafe(mapper.writeValueAsString(frontendOrigin));
