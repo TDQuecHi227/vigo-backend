@@ -250,10 +250,6 @@ public class TripStreamService implements TripStreamLifecycle {
         }
     }
 
-    int connectionCount() {
-        return connections.size();
-    }
-
     @PreDestroy
     public void shutdown() {
         for (Connection connection : connections.values()) {

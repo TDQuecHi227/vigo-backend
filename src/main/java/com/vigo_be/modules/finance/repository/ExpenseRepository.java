@@ -12,6 +12,4 @@ public interface ExpenseRepository extends MongoRepository<Expense, ObjectId> {
     List<Expense> findByTripIdOrderByCreatedAtDesc(ObjectId tripId);
 
     Optional<Expense> findByIdAndTripId(ObjectId id, ObjectId tripId);
-
-    Optional<Expense> findFirstByTripIdAndItineraryItemId(ObjectId tripId, ObjectId itineraryItemId);
 }
