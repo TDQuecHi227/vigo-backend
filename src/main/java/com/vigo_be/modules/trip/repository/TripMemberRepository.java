@@ -19,7 +19,5 @@ public interface TripMemberRepository extends MongoRepository<TripMember, Object
 
     long countByTripId(ObjectId tripId);
 
-    long deleteByTripIdAndUserId(ObjectId tripId, ObjectId userId);
-
     long deleteByTripId(ObjectId tripId);
 }
