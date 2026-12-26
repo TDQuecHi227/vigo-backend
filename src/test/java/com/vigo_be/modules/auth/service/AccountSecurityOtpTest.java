@@ -65,6 +65,21 @@ class AccountSecurityOtpTest {
     }
 
     @Test
+    void displaysDayLongVerificationLifetimeAsTwentyFourHours() {
+        BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(4);
+        AccountSecurityService service = service(encoder, 86_400);
+        User user = pendingUser();
+        when(security.issue(eq(user), eq(AccountSecurityRepository.Purpose.VERIFY_EMAIL),
+                any(User.EmailToken.class), any(Instant.class))).thenReturn(true);
+
+        service.sendRegistrationVerification(user);
+
+        ArgumentCaptor<String> bodyCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mail).send(eq(user.getEmail()), any(String.class), bodyCaptor.capture());
+        assertTrue(bodyCaptor.getValue().contains("24 gi\u1edd"));
+    }
+
+    @Test
     void activatesAccountOnlyAfterCorrectUnexpiredCode() {
         BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(4);
         AccountSecurityService service = service(encoder);
@@ -151,9 +166,13 @@ class AccountSecurityOtpTest {
     }
 
     private AccountSecurityService service(BCryptPasswordEncoder encoder) {
+        return service(encoder, 600);
+    }
+
+    private AccountSecurityService service(BCryptPasswordEncoder encoder, long verifySeconds) {
         return new AccountSecurityService(users, security, sessions, encoder, mail,
                 "http://localhost:5173/verify-email", "http://localhost:5173/reset-password",
-                600, 900, 60);
+                verifySeconds, 900, 60);
     }
 
     private User pendingUser() {
