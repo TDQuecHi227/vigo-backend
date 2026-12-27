@@ -59,10 +59,6 @@ public class TripPhotoCleanup {
         mongo.remove(query, TripPhoto.class);
     }
 
-    void queueFailedUploadDeletion(String publicId) {
-        mongo.insert(new PendingPhotoDeletion(new ObjectId(), publicId, Instant.now()));
-    }
-
     @Scheduled(fixedDelay = 30_000)
     public void processPendingDeletions() {
         if (!cloudinarySettings.isEnabled()) {
