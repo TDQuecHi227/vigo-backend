@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
 
 @ExtendWith(MockitoExtension.class)
 class TripMemberServiceTest {
@@ -95,6 +96,42 @@ class TripMemberServiceTest {
         verify(tripMemberRepository).delete(member);
         verify(interactionMembership).memberLeft(TRIP_ID, member.getId(), MEMBER_ID);
         verify(financeLedger).requireMemberCanLeave(TRIP_ID, MEMBER_ID);
+    }
+
+    @Test
+    void organizerCanPromoteMemberToViewerAndRunsInteractionHook() {
+        TripMember organizer = membership(ORGANIZER_ID, TripRole.ORGANIZER);
+        TripMember member = membership(MEMBER_ID, TripRole.MEMBER);
+        when(tripRepository.existsById(TRIP_ID)).thenReturn(true);
+        when(tripMemberRepository.findByTripIdAndUserId(TRIP_ID, ORGANIZER_ID))
+                .thenReturn(Optional.of(organizer));
+        when(tripMemberRepository.findByTripIdAndUserId(TRIP_ID, MEMBER_ID)).thenReturn(Optional.of(member));
+        when(tripMemberRepository.save(member)).thenReturn(member);
+        when(tripMapper.toResponse(member)).thenReturn(new com.vigo_be.modules.trip.dto.response.TripMemberResponse());
+
+        tripMemberService.updateMemberRole(TRIP_ID.toHexString(), ORGANIZER_ID.toHexString(),
+                MEMBER_ID.toHexString(), TripRole.VIEWER);
+
+        assertEquals(TripRole.VIEWER, member.getRole());
+        verify(collaborationGuard).acquire(TRIP_ID);
+        verify(interactionMembership).memberBecameViewer(TRIP_ID, member.getId(), MEMBER_ID);
+        verify(events, never()).publishAfterCommit(any());
+    }
+
+    @Test
+    void organizerCanRemoveMemberAfterFinanceCheck() {
+        TripMember organizer = membership(ORGANIZER_ID, TripRole.ORGANIZER);
+        TripMember member = membership(MEMBER_ID, TripRole.MEMBER);
+        when(tripRepository.existsById(TRIP_ID)).thenReturn(true);
+        when(tripMemberRepository.findByTripIdAndUserId(TRIP_ID, ORGANIZER_ID))
+                .thenReturn(Optional.of(organizer));
+        when(tripMemberRepository.findByTripIdAndUserId(TRIP_ID, MEMBER_ID)).thenReturn(Optional.of(member));
+
+        tripMemberService.removeMember(TRIP_ID.toHexString(), ORGANIZER_ID.toHexString(), MEMBER_ID.toHexString());
+
+        verify(financeLedger).requireMemberCanLeave(TRIP_ID, MEMBER_ID);
+        verify(tripMemberRepository).delete(member);
+        verify(interactionMembership).memberRemoved(TRIP_ID, member.getId(), MEMBER_ID);
     }
 
     private TripMember membership(ObjectId userId, TripRole role) {
