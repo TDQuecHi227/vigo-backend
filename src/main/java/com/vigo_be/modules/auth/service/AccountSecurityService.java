@@ -112,9 +112,9 @@ public class AccountSecurityService {
         String body = verifying
                 ? "M\u00e3 x\u00e1c minh email ViGo c\u1ee7a b\u1ea1n l\u00e0: " + verificationCode
                         + "\nM\u1edf trang x\u00e1c minh: " + verifyUrl
-                        + "\nM\u00e3 c\u00f3 hi\u1ec7u l\u1ef1c " + lifetime / 60 + " ph\u00fat v\u00e0 ch\u1ec9 d\u00f9ng m\u1ed9t l\u1ea7n."
+                        + "\nM\u00e3 c\u00f3 hi\u1ec7u l\u1ef1c " + formatLifetime(lifetime) + " v\u00e0 ch\u1ec9 d\u00f9ng m\u1ed9t l\u1ea7n."
                 : "\u0110\u1eb7t l\u1ea1i m\u1eadt kh\u1ea9u ViGo t\u1ea1i: " + resetUrl + "#token=" + rawToken
-                        + "\nLink c\u00f3 hi\u1ec7u l\u1ef1c " + lifetime / 60 + " ph\u00fat v\u00e0 ch\u1ec9 d\u00f9ng m\u1ed9t l\u1ea7n.";
+                        + "\nLink c\u00f3 hi\u1ec7u l\u1ef1c " + formatLifetime(lifetime) + " v\u00e0 ch\u1ec9 d\u00f9ng m\u1ed9t l\u1ea7n.";
         try {
             mail.send(user.getEmail(), subject,
                     body + "\n\nN\u1ebfu b\u1ea1n kh\u00f4ng y\u00eau c\u1ea7u, h\u00e3y b\u1ecf qua email n\u00e0y.");
@@ -122,6 +122,16 @@ public class AccountSecurityService {
             security.clearFailedDelivery(user.getId(), purpose, tokenHash);
             throw ex;
         }
+    }
+
+    private String formatLifetime(long seconds) {
+        if (seconds >= 3_600 && seconds % 3_600 == 0) {
+            return seconds / 3_600 + " gi\u1edd";
+        }
+        if (seconds >= 60 && seconds % 60 == 0) {
+            return seconds / 60 + " ph\u00fat";
+        }
+        return seconds + " gi\u00e2y";
     }
 
     public void verifyEmail(String email, String code) {

@@ -1,9 +1,12 @@
 package com.vigo_be.modules.interaction.service;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
 import com.vigo_be.modules.interaction.exception.InteractionException;
+import com.vigo_be.modules.interaction.dto.response.VoteNextAction;
+import com.vigo_be.modules.interaction.dto.response.VoteResponse;
 import com.vigo_be.modules.interaction.model.Vote;
 import com.vigo_be.modules.interaction.model.embedded.VoteBallot;
 import com.vigo_be.modules.interaction.model.embedded.VoteOption;
@@ -19,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.eq;
 
 @ExtendWith(MockitoExtension.class)
 class VoteViewServiceTest {
@@ -70,6 +74,63 @@ class VoteViewServiceTest {
         assertThrows(InteractionException.class, () -> service.rootFor(child));
     }
 
+    @Test
+    void presentsAnUnexpiredOpenVoteAsReadyForVoting() {
+        VoteViewService service = new VoteViewService(votes, members, mapper);
+        ObjectId voteId = new ObjectId("64b0000000000000000000d8");
+        Vote vote = completeVote(voteId);
+        VoteResponse mapped = new VoteResponse();
+        mapped.setNextAction(VoteNextAction.VOTING);
+        when(members.findByTripId(TRIP_ID)).thenReturn(List.of(membership(ORGANIZER_ID, TripMember.TripRole.ORGANIZER)));
+        when(mapper.toVoteResponse(eq(vote), eq(vote), eq(List.of()), eq(ORGANIZER_ID),
+                eq(VoteNextAction.VOTING), eq(null))).thenReturn(mapped);
+
+        VoteResponse response = service.toResponse(vote, vote, ORGANIZER_ID, Instant.now());
+
+        assertEquals(VoteNextAction.VOTING, response.getNextAction());
+    }
+
+    @Test
+    void marksExpiredOpenVoteClosedInResponseWithoutChangingStoredVote() {
+        VoteViewService service = new VoteViewService(votes, members, mapper);
+        ObjectId voteId = new ObjectId("64b0000000000000000000d8");
+        Vote vote = completeVote(voteId);
+        vote.setExpiresAt(Instant.now().minusSeconds(1));
+        VoteResponse mapped = new VoteResponse();
+        mapped.setStatus(Vote.VoteStatus.OPEN);
+        when(members.findByTripId(TRIP_ID)).thenReturn(List.of());
+        when(mapper.toVoteResponse(eq(vote), eq(vote), eq(List.of()), eq(ORGANIZER_ID),
+                eq(VoteNextAction.AWAITING_RESOLUTION), eq(null))).thenReturn(mapped);
+
+        VoteResponse response = service.toResponse(vote, vote, ORGANIZER_ID, Instant.now());
+
+        assertEquals(Vote.VoteStatus.CLOSED, response.getStatus());
+        assertEquals(Vote.CloseReason.DEADLINE, response.getCloseReason());
+        assertEquals(Vote.VoteStatus.OPEN, vote.getStatus());
+    }
+
+    @Test
+    void pointsSupersededVoteToItsActiveRunoff() {
+        VoteViewService service = new VoteViewService(votes, members, mapper);
+        ObjectId rootId = new ObjectId("64b0000000000000000000d8");
+        ObjectId runoffId = new ObjectId("64b0000000000000000000d9");
+        Vote root = completeVote(rootId);
+        root.setActiveVoteId(runoffId);
+        Vote previousRound = completeVote(rootId);
+        previousRound.setId(new ObjectId("64b0000000000000000000d5"));
+        previousRound.setRootVoteId(rootId);
+        previousRound.setStatus(Vote.VoteStatus.CLOSED);
+        previousRound.setResolutionState(Vote.ResolutionState.SUPERSEDED);
+        VoteResponse mapped = new VoteResponse();
+        when(members.findByTripId(TRIP_ID)).thenReturn(List.of());
+        when(mapper.toVoteResponse(eq(previousRound), eq(root), eq(List.of()), eq(ORGANIZER_ID),
+                eq(VoteNextAction.FOLLOW_RUNOFF), eq(runoffId))).thenReturn(mapped);
+
+        VoteResponse response = service.toResponse(previousRound, root, ORGANIZER_ID, Instant.now());
+
+        assertEquals(mapped, response);
+    }
+
     private Vote vote(List<VoteBallot> ballots) {
         Vote vote = new Vote();
         vote.setId(new ObjectId("64b0000000000000000000d6"));
@@ -79,6 +140,18 @@ class VoteViewServiceTest {
         option.setPlaceId(new ObjectId("64b0000000000000000000d7"));
         vote.setOptions(List.of(option));
         vote.setBallots(ballots);
+        return vote;
+    }
+
+    private Vote completeVote(ObjectId id) {
+        Vote vote = vote(List.of());
+        vote.setId(id);
+        vote.setRootVoteId(id);
+        vote.setActiveVoteId(id);
+        vote.setCurrentCycle(true);
+        vote.setStatus(Vote.VoteStatus.OPEN);
+        vote.setResolutionState(Vote.ResolutionState.PENDING);
+        vote.setExpiresAt(Instant.now().plusSeconds(600));
         return vote;
     }
 
