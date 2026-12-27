@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - develop
+      - test/jacoco-ci
 
   pull_request:
     branches:
@@ -39,6 +40,17 @@ jobs:
 
       - name: Build and run tests
         run: mvn -B -ntp clean verify
+
+      - name: Upload unit test and JaCoCo reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-and-coverage-${{ github.run_number }}
+          path: |
+            target/site/jacoco/
+            target/surefire-reports/
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Static analysis (SpotBugs High)
         run: mvn -B -ntp com.github.spotbugs:spotbugs-maven-plugin:4.8.6.4:check -Dspotbugs.threshold=High
